@@ -90,6 +90,25 @@ public final class LyricTimes {
 		return end;
 	}
 
+	/** A pause this long after a line is a long instrumental part. */
+	private static final long LONG_GAP_MS = 6000L;
+
+	/** @return whether the line is the last of the song or followed by a long instrumental part, after which it stays a moment longer */
+	static boolean beforeLongGap(List<LyricLine> all, int index, long endMs) {
+		for (int i = index + 1; i < all.size(); i++) {
+			LyricLine next = all.get(i);
+			if (main(next) && !next.adlibOnly()) {
+				return next.timeMs() - endMs >= LONG_GAP_MS;
+			}
+		}
+		return true;
+	}
+
+	/** @return when a line sung before another ends at the latest: as that one starts; its own last word's end where that is earlier */
+	static long nextStart(LyricLine line, LyricLine next) {
+		return line.words().isEmpty() ? next.timeMs() : Math.min(next.timeMs(), line.words().getLast().endMs());
+	}
+
 	/** @return how many words a text has */
 	public static int words(String text) {
 		int count = 0;

@@ -19,8 +19,8 @@ public class FeatureSwitchSetting extends BooleanSetting {
 
 	@Override
 	public Boolean get() {
-		Feature target = feature.get();
-		return target.children().isEmpty() ? target.isEnabled() : target.children().stream().anyMatch(Feature::isEnabled);
+		// the same test, without a stream: read every frame while the switch shows
+		return feature.get().isAnyOn();
 	}
 
 	@Override

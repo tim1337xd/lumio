@@ -8,15 +8,15 @@ import java.util.Map;
 /**
  * How a feature's page is laid out: its short groups, its sub-pages, what is under Advanced, and the names rows go by there. Written down in one
  * file per mod, so that the pages can be read and checked in one place, and the saved keys never change. A line reads
- * {@code features | place | group | key | name | tooltip}, the place being Main, Advanced, Name or {@code Page <title> @<icon>} (a sub-page, opened from
- * a row of the page's overview; the icon, optional, on its first row, and on a page with tabs {@code > <tab>}, the tab of that row), with several features separated by commas, the name left out where it stays, and the tooltip (a longer explanation shown on hover of the name) only where one is needed. Lines
+ * {@code features | place | group | key | name | tooltip | search words}, the place being Main, Advanced, Name or {@code Page <title> @<icon>} (a sub-page, opened from
+ * a row of the page's overview; the icon, optional, on its first row, and on a page with tabs {@code > <tab>}, the tab of that row), with several features separated by commas, the name left out where it stays, and the tooltip (a longer explanation shown on hover of the name) only where one is needed; the search words, such as the name the row had before, find it in the settings search and are never shown. Lines
  * are in page order, and {@code #} starts a comment. Plain text, so it is unit tested.
  */
 public final class PageOutline {
-	/** One row: where it goes (and on which sub-page), the name it goes by there (null to keep its own), and the longer explanation shown on hover of its name, or null. */
-	public record Row(String key, String group, String label, Place place, SubPage page, String tooltip) {
+	/** One row: where it goes (and on which sub-page), the name it goes by there (null to keep its own), and the longer explanation shown on hover of its name, or null, and more words the search finds it by, or null. */
+	public record Row(String key, String group, String label, Place place, SubPage page, String tooltip, String words) {
 		public Row(String key, String group, String label, Place place) {
-			this(key, group, label, place, null, null);
+			this(key, group, label, place, null, null, null);
 		}
 
 		public boolean advanced() {
@@ -46,6 +46,7 @@ public final class PageOutline {
 	private static final int KEY = 3;
 	private static final int LABEL = 4;
 	private static final int TOOLTIP = 5;
+	private static final int WORDS = 6;
 
 	private final List<Row> rows = new ArrayList<>();
 
@@ -93,7 +94,7 @@ public final class PageOutline {
 				continue;
 			}
 			String[] parts = line.split("\\|", -1);
-			if (parts.length < KEY + 1 || parts.length > TOOLTIP + 1) {
+			if (parts.length < KEY + 1 || parts.length > WORDS + 1) {
 				throw new IllegalArgumentException("Not a line of an outline: " + line);
 			}
 			String placeText = parts[PLACE].strip();
@@ -128,7 +129,8 @@ public final class PageOutline {
 					subPages.put(id + "|" + title, page);
 				}
 				outlines.computeIfAbsent(id, unused -> new PageOutline()).rows.add(new Row(key, parts[GROUP].strip(), label, place, page,
-					parts.length > TOOLTIP && !parts[TOOLTIP].isBlank() ? parts[TOOLTIP].strip() : null));
+					parts.length > TOOLTIP && !parts[TOOLTIP].isBlank() ? parts[TOOLTIP].strip() : null,
+					parts.length > WORDS && !parts[WORDS].isBlank() ? parts[WORDS].strip() : null));
 			}
 		}
 		return outlines;

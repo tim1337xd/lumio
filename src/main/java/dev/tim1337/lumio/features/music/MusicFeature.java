@@ -1,6 +1,7 @@
 package dev.tim1337.lumio.features.music;
 
 import dev.tim1337.lumio.hud.PanelSizes;
+import dev.tim1337.lumio.hud.SizeStepSetting;
 import dev.tim1337.lumio.Lumio;
 import dev.tim1337.lumio.ModFeatures;
 import dev.tim1337.lumio.api.experimental.draw.Radius;
@@ -14,7 +15,6 @@ import dev.tim1337.lumio.config.setting.BooleanSetting;
 import dev.tim1337.lumio.config.setting.ButtonSetting;
 import dev.tim1337.lumio.config.setting.ColorDotsSetting;
 import dev.tim1337.lumio.config.setting.ColorSetting;
-import dev.tim1337.lumio.config.setting.DerivedEnumSetting;
 import dev.tim1337.lumio.config.setting.EnumSetting;
 import dev.tim1337.lumio.config.setting.FloatSetting;
 import dev.tim1337.lumio.config.setting.InfoSetting;
@@ -32,13 +32,11 @@ import dev.tim1337.lumio.ui.HudEditScreen;
 import dev.tim1337.lumio.ui.HudStyle;
 import dev.tim1337.lumio.ui.MacScreen;
 import dev.tim1337.lumio.render.RoundedImage;
+import dev.tim1337.lumio.ui.SmoothTexture;
 import dev.tim1337.lumio.ui.Ui;
 
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 
-import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
 import com.google.gson.JsonObject;
 
 import net.minecraft.client.DeltaTracker;
@@ -47,7 +45,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
@@ -85,36 +82,6 @@ public class MusicFeature extends Feature implements EditableHud {
 
 		public Component displayName() {
 			return displayName;
-		}
-	}
-
-	/** The size of the small player or the window in three steps; finer in the More settings. */
-	public enum PlayerSize {
-		SMALL("Small", 0.85f),
-		MEDIUM("Medium", 1f),
-		LARGE("Large", 1.25f);
-
-		private final Component displayName;
-		private final float scale;
-
-		PlayerSize(String displayName, float scale) {
-			this.displayName = Component.literal(displayName);
-			this.scale = scale;
-		}
-
-		public Component displayName() {
-			return displayName;
-		}
-
-		/** @return the step closest to a scale */
-		static PlayerSize nearest(float scale) {
-			PlayerSize best = MEDIUM;
-			for (PlayerSize size : values()) {
-				if (Math.abs(size.scale - scale) < Math.abs(best.scale - scale)) {
-					best = size;
-				}
-			}
-			return best;
 		}
 	}
 
@@ -228,7 +195,7 @@ public class MusicFeature extends Feature implements EditableHud {
 		}
 	}
 
-	/** What glows of the lyrics in the world: the word being sung (as before), or every word shown, the sung one a little stronger. */
+	/** What glows of the lyrics in the world: nothing, the word being sung (coming and going softly), or every word shown, all alike ({@link LyricGlow}). */
 	public enum WorldGlow {
 		OFF("Off"),
 		SUNG_WORD("Sung word"),
@@ -311,14 +278,6 @@ public class MusicFeature extends Feature implements EditableHud {
 		return DISPLAY_CARDS.get(choice);
 	}
 
-	/** A linearly filtered texture, since the cover is drawn much smaller than its resolution. */
-	private static final class SmoothTexture extends DynamicTexture {
-		SmoothTexture(NativeImage image) {
-			super(() -> "Lumio cover", image);
-			this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-		}
-	}
-
 	/** Two places for the cover textures, used in turn: the new cover fades in over the old one, which is freed afterwards. */
 	private static final Identifier[] COVERS = {Lumio.id("music_cover"), Lumio.id("music_cover_b")};
 	private static final Identifier[] COVERS_SMALL = {Lumio.id("music_cover_small"), Lumio.id("music_cover_small_b")};
@@ -334,9 +293,10 @@ public class MusicFeature extends Feature implements EditableHud {
 	private final StringSetting spotifyId = add(new StringSetting("spotify_client_id", Component.literal("Spotify Client ID"), "", false), "Source");
 	private final ButtonSetting spotifyConnect = add(new ButtonSetting("spotify_connect", Component.literal("Spotify account"), Component.literal("Connect"), false, () -> {
 		MusicService.setSpotifyClientId(spotifyId.get());
-		MusicService.connectSpotify(uri -> Util.getPlatform().openUri(uri));
+		MusicService.connectSpotify(MusicLinks::ask);
 	}), "Source");
-	private final ButtonSetting spotifyOff = add(new ButtonSetting("spotify_disconnect", Component.literal("Spotify account"), Component.literal("Disconnect"), true, MusicService::disconnectSpotify), "Source");
+	private final ButtonSetting spotifyOff = add(new ButtonSetting("spotify_disconnect", Component.literal("Spotify account"), Component.literal("Disconnect"), true, MusicService::disconnectSpotify)
+		.confirm(ButtonSetting.CLICK_AGAIN), "Source");
 	private final InfoSetting spotifyStatus = add(new InfoSetting("spotify_status", Component.literal("Spotify status"), MusicService::spotifyMessage), "Source");
 	private final ButtonSetting spotifyGuide = add(new ButtonSetting("spotify_guide", Component.literal("Set up Spotify"), Component.literal("Open guide"), false, () -> {
 		var client = Minecraft.getInstance();
@@ -423,8 +383,6 @@ public class MusicFeature extends Feature implements EditableHud {
 	private final BooleanSetting adlibs = add(new BooleanSetting("adlibs", Component.literal("Adlibs"), true), "Lyrics", "Background vocals, smaller below the line");
 	private final EnumSetting<BarAdlibs.Mode> barAdlibs = add(new EnumSetting<>("adlibs_info_bar", Component.literal("Bar ad-libs"), BarAdlibs.Mode.HIDE,
 		mode -> Component.literal(mode.label()), EnumSetting.Style.DROPDOWN), "Lyrics", "Ad-libs in the one-line bar");
-	private final BooleanSetting bracketAdlibs = add(new BooleanSetting("adlib_brackets", Component.literal("Adlibs in brackets"), true), "Lyrics",
-		"Such as (oh, yeah)");
 	private final BooleanSetting safeLyrics = add(new BooleanSetting("safe_lyrics", Component.literal("Censor slurs"), false), "Lyrics", "Shown as ***");
 	private final EnumSetting<TimingMode> timingMode = add(new EnumSetting<>("lyric_timing_mode", Component.literal("Timing"), TimingMode.SMART, TimingMode::displayName, EnumSetting.Style.SEGMENTED), "Lyrics",
 		"Smart finds the delay itself");
@@ -441,6 +399,8 @@ public class MusicFeature extends Feature implements EditableHud {
 	private final BooleanSetting sizeAutoOffered = add(new BooleanSetting(LyricReach.AUTO_OFFERED_KEY, Component.literal("Auto size offered"), true), "World lyrics");
 	final EnumSetting<WorldPlacement> worldPlacement = add(new EnumSetting<>(WORLD_PLACEMENT_KEY, Component.literal("Placement"), WorldPlacement.AUTO,
 		WorldPlacement::displayName, EnumSetting.Style.SEGMENTED), "World lyrics", null);
+	final BooleanSetting worldThroughBlocks = add(new BooleanSetting("world_through_blocks", Component.literal("Show through blocks"), true), "World lyrics",
+		"Off: terrain hides them");
 	final EnumSetting<WorldGlow> worldGlow = add(new EnumSetting<>("world_glow", Component.literal("Glow"), WorldGlow.SUNG_WORD, WorldGlow::displayName,
 		EnumSetting.Style.SEGMENTED), "World lyrics");
 	final EnumSetting<TextColor> worldTextColor = add(new EnumSetting<>("world_text_color", Component.literal("Text color"), TextColor.WHITE,
@@ -488,8 +448,8 @@ public class MusicFeature extends Feature implements EditableHud {
 	private static final String UNTITLED_2 = "  ";
 	private static final String GROUP_SCREEN = "Info bar and players";
 	private static final String GROUP_WORLD = "In the world";
-	private final DerivedEnumSetting<PlayerSize> playerSize = add(new DerivedEnumSetting<>("player_size", Component.literal("Size"), PlayerSize.MEDIUM,
-		PlayerSize::displayName, EnumSetting.Style.SEGMENTED, () -> PlayerSize.nearest(windowScale.get()), size -> windowScale.set(size.scale)), UNTITLED);
+	/** The size of the small player or the window, in the steps all HUD elements have; finer in the More settings. */
+	private final SizeStepSetting playerSize = add(new SizeStepSetting("player_size", Component.literal("Size"), windowScale), UNTITLED);
 	private final TickTilesSetting lyricPlaces = add(new TickTilesSetting("lyric_places", Component.literal("Where lyrics show"), null, List.of(
 		new TickTilesSetting.Tile(barLyrics, "Info bar & players", "", MusicPictures::barLyrics, null, null),
 		new TickTilesSetting.Tile(worldLyrics, "In the world", "", MusicPictures::inWorld, null, null)))
@@ -581,14 +541,13 @@ public class MusicFeature extends Feature implements EditableHud {
 		timingMode.under(lyrics);
 		worldLyrics.visibleWhen(lyrics::get);
 		adlibs.under(lyrics);
-		bracketAdlibs.under(adlibs);
 		barAdlibs.under(adlibs);
 		worldSize.visibleWhen(() -> lyrics.get() && worldLyrics.get());
 		worldFont.visibleWhen(() -> lyrics.get() && worldLyrics.get());
 		// on the lyrics page a group shows for each place that is ticked; the info bar and the players share one
 		BooleanSupplier world = () -> lyrics.get() && worldLyrics.get();
 		BooleanSupplier screen = () -> lyrics.get() && barLyrics.get();
-		for (Setting<?> look : List.of(worldPlacement, worldTextColor, worldGlow, worldLinger, worldLinesAtOnce, worldGroupFast, worldFade)) {
+		for (Setting<?> look : List.of(worldPlacement, worldThroughBlocks, worldTextColor, worldGlow, worldLinger, worldLinesAtOnce, worldGroupFast, worldFade)) {
 			look.visibleWhen(world);
 		}
 		// the glow's color only matters while there is a glow
@@ -715,7 +674,6 @@ public class MusicFeature extends Feature implements EditableHud {
 	public void warmUp() {
 		if (isEnabled()) {
 			MusicService.setSafe(safeLyrics.get());
-			MusicService.setBracketAdlibs(bracketAdlibs.get());
 			MusicService.setSpotifyClientId(spotifyId.get());
 			MusicService.run(player.get().source, lyrics.get(), onlineCovers.get(), ciderToken.get());
 		} else if (MusicService.active()) {
@@ -748,7 +706,6 @@ public class MusicFeature extends Feature implements EditableHud {
 		if (isEnabled()) {
 			MusicService.setSpotifyClientId(spotifyId.get());
 			MusicService.setSafe(safeLyrics.get());
-			MusicService.setBracketAdlibs(bracketAdlibs.get());
 			MusicService.run(player.get().source, lyrics.get(), onlineCovers.get(), ciderToken.get());
 		} else {
 			MusicService.stop();
@@ -807,7 +764,7 @@ public class MusicFeature extends Feature implements EditableHud {
 
 		String wanted = wantedText(track);
 		// the players show the song instead while the lyrics are not ticked for them
-		playerLyric = showingLyric && barLyrics.get();
+		playerLyric = showingLyric && lyricsOnScreen();
 		if (showingLyric && !playerLyric) {
 			wanted = songText(track);
 		}
@@ -815,8 +772,12 @@ public class MusicFeature extends Feature implements EditableHud {
 		// word. So lines are identified by instance, not only by text.
 		MusicService.LyricLine line = playerLyric ? lyricLine : null;
 		boolean sameTextAgain = line != null && shownLine != null && line != shownLine && wanted.equals(text);
+		if (line != shownLine) {
+			// sung again right after itself it stays where it is: only its box goes back to the first word and through the line once more (LyricReplay)
+			sungAgain = sameTextAgain && LyricReplay.again(shownLine, line) && follows(shownLine, line);
+		}
 		shownLine = line;
-		if (!wanted.equals(text) || sameTextAgain) {
+		if (!wanted.equals(text) || sameTextAgain && !sungAgain) {
 			// on a song change the old text does not slide away; the new one animates in alone, so two texts never overlap
 			boolean newSong = track != null && MusicService.trackNumber() != textTrack;
 			previousText = text;
@@ -853,6 +814,16 @@ public class MusicFeature extends Feature implements EditableHud {
 	boolean showingLyric;
 	/** Whether the small player and the window show the line: the lyrics are ticked for the info bar and the players. */
 	private boolean playerLyric;
+	/** Whether the line shown on the screen is the one before it sung again; and the lyrics with such lines once each, for the views that list them. */
+	private boolean sungAgain;
+	private final LyricReplay.Runs lyricRuns = new LyricReplay.Runs();
+
+	/** @return whether a line comes right after another in the lyrics */
+	private static boolean follows(MusicService.LyricLine before, MusicService.LyricLine line) {
+		List<MusicService.LyricLine> all = MusicService.lyrics();
+		int index = all.indexOf(line);
+		return index > 0 && all.get(index - 1) == before;
+	}
 	MusicService.LyricLine lyricLine;
 	long lyricAt;
 	float lyricProgress;
@@ -1104,8 +1075,8 @@ public class MusicFeature extends Feature implements EditableHud {
 		textures.release(COVERS_SMALL[next]);
 		coverSide[next] = cover.large().getWidth();
 		smallSide[next] = cover.small().getWidth();
-		textures.register(COVERS[next], new SmoothTexture(cover.large()));
-		textures.register(COVERS_SMALL[next], new SmoothTexture(cover.small()));
+		textures.register(COVERS[next], new SmoothTexture("Lumio cover", cover.large()));
+		textures.register(COVERS_SMALL[next], new SmoothTexture("Lumio cover", cover.small()));
 		if (!hasCover && coverFilled[1 - next]) {
 			// no cover was shown: nothing to fade from
 			textures.release(COVERS[1 - next]);
@@ -1281,12 +1252,20 @@ public class MusicFeature extends Feature implements EditableHud {
 
 	/** @return whether the settings put the lyrics in the info bar, whether or not the feature is on (for the page's preview) */
 	public boolean barLyricsChosen() {
-		return lyrics.get() && barLyrics.get() && display.get() == Display.INFO_BAR;
+		return lyrics.get() && lyricsOnScreen() && display.get() == Display.INFO_BAR;
 	}
 
 	/** @return the song and lyrics of the info bar's song segment */
 	public BarLyrics barLyrics() {
 		return barView;
+	}
+
+	/**
+	 * @return whether the info bar's song or the player shows the lyrics: where the player ticked that, and for a line that finds no spot in the world, which
+	 *         would show nowhere else
+	 */
+	private boolean lyricsOnScreen() {
+		return barLyrics.get() || inWorld.onScreen();
 	}
 
 	/** @return whether a lyric line is shown right now in the world, where the info bar's song gives way to it */
@@ -1547,6 +1526,8 @@ public class MusicFeature extends Feature implements EditableHud {
 	}
 
 	private MusicService.LyricLine stripLast;
+	/** The line of the strip it is: itself, or the first of those in the same words right before it. */
+	private MusicService.LyricLine stripLine;
 	private int stripIndex;
 	private float stripShift;
 	private static final float STRIP_GAP = 16f;
@@ -1563,23 +1544,27 @@ public class MusicFeature extends Feature implements EditableHud {
 		if (textW + STRIP_GAP + 12 > room) {
 			return false;
 		}
-		List<MusicService.LyricLine> all = MusicService.lyrics();
+		// a line sung again is one line here, so the strip stands still while it is
+		List<MusicService.LyricLine> lyrics = MusicService.lyrics();
+		List<MusicService.LyricLine> all = lyricRuns.of(lyrics);
 		// the lyrics may have been replaced (another song, or the same song found again) while the sung line stayed the same: find the index again,
 		// and draw nothing from a list that no longer contains it
-		if (stripIndex < 0 || stripIndex >= all.size() || all.get(stripIndex) != stripLast) {
+		if (stripIndex < 0 || stripIndex >= all.size() || all.get(stripIndex) != stripLine) {
 			stripLast = null;
 		}
 		if (all.isEmpty()) {
 			return false;
 		}
 		if (lyricLine != stripLast) {
-			int index = all.indexOf(lyricLine);
-			if (index < 0) {
+			int at = lyrics.indexOf(lyricLine);
+			if (at < 0) {
 				return false;
 			}
+			int index = lyricRuns.index(at);
 			// the strip slides by the width of the line just sung, so the old line leaves to the left and the next one takes its place
-			stripShift = stripLast != null && index == stripIndex + 1 && stripIndex >= 0 && stripIndex < all.size() ? ui.lyricTextWidth(all.get(stripIndex).text()) + STRIP_GAP : 0f;
+			stripShift = stripLast != null && index == stripIndex + 1 && stripIndex >= 0 && stripIndex < all.size() ? ui.lyricTextWidth(all.get(stripIndex).text()) + STRIP_GAP : index == stripIndex ? stripShift : 0f;
 			stripLast = lyricLine;
+			stripLine = all.get(index);
 			stripIndex = index;
 		}
 		drawnShift = 0f;
@@ -1808,13 +1793,16 @@ public class MusicFeature extends Feature implements EditableHud {
 			targetRight = looseRight;
 		}
 		if (boxLine != lineId) {
-			// new line: the box jumps to its first word and moves on from there
+				// new line: the box jumps to its first word and moves on from there; in a line sung again where it stands it glides back to it
 			boxLine = lineId;
-			boxLeft = targetLeft;
-			boxRight = targetRight;
-			boxVelocityLeft = 0f;
-			boxVelocityRight = 0f;
-			lyricShift = 0f;
+			fillStart = -1;
+			if (!sungAgain) {
+				boxLeft = targetLeft;
+				boxRight = targetRight;
+				boxVelocityLeft = 0f;
+				boxVelocityRight = 0f;
+				lyricShift = 0f;
+			}
 		}
 		// The box edges are critically damped springs, both alike, integrated in small sub-steps for frame-rate independence; when a word is skipped the
 		// box does not lag, since the springs only pull towards the target. The loose line box uses softer springs so it flows instead of ticking along.
@@ -2092,7 +2080,7 @@ public class MusicFeature extends Feature implements EditableHud {
 		update(client);
 		boolean editing = HudEditScreen.isOpen() || preview;
 		MusicService.Track track = MusicService.track();
-		boolean hasLyrics = lyrics.get() && barLyrics.get() && track != null && !MusicService.lyrics().isEmpty() && !pausedLong();
+		boolean hasLyrics = lyrics.get() && lyricsOnScreen() && track != null && !MusicService.lyrics().isEmpty() && !pausedLong();
 		// the window grows taller when lyrics are available, animated
 		float view = lyricView.follow(hasLyrics ? 1f : 0f);
 		int width = Math.round(Mth.lerp(view, COMPACT_WIDTH, FULL_WIDTH));
@@ -2244,7 +2232,9 @@ public class MusicFeature extends Feature implements EditableHud {
 
 	/** Draws a few lyric lines that scroll as the song progresses: the current line large with the word box, the others fainter. */
 	private void drawLyricsView(Ui ui, int x, int top, int room, int height, int shownRoom, int shownHeight, float visible) {
-		List<MusicService.LyricLine> lines = MusicService.lyrics();
+		List<MusicService.LyricLine> all = MusicService.lyrics();
+		// a line sung again is one line here, so nothing scrolls while it is
+		List<MusicService.LyricLine> lines = lyricRuns.of(all);
 		if (lines.isEmpty()) {
 			return;
 		}
@@ -2255,9 +2245,9 @@ public class MusicFeature extends Feature implements EditableHud {
 		}
 		long at = lyricAt;
 		int current = 0;
-		for (int i = 0; i < lines.size(); i++) {
-			if (lines.get(i).timeMs() <= at) {
-				current = i;
+		for (int i = 0; i < all.size(); i++) {
+			if (all.get(i).timeMs() <= at) {
+				current = lyricRuns.index(i);
 			} else {
 				break;
 			}
@@ -2401,9 +2391,14 @@ public class MusicFeature extends Feature implements EditableHud {
 	}
 
 	@Override
-	public void hudReset() {
+	public void hudResetPosition() {
 		windowX.reset();
 		windowY.reset();
+	}
+
+	@Override
+	public void hudReset() {
+		hudResetPosition();
 		windowScale.reset();
 	}
 
@@ -2428,7 +2423,7 @@ public class MusicFeature extends Feature implements EditableHud {
 	/** @return where the song shows, for its row on the music page: with the player's size for the small player and the window */
 	private String displayValue() {
 		String where = display.get().displayName().getString();
-		return display.get() == Display.INFO_BAR ? where : where + " \u00B7 " + playerSize.get().displayName().getString();
+		return display.get() == Display.INFO_BAR ? where : where + " \u00B7 " + playerSize.valueText();
 	}
 
 	/** @return where the lyrics show, for their row on the music page */
@@ -2507,10 +2502,16 @@ public class MusicFeature extends Feature implements EditableHud {
 			lyricsView = new SettingsView("music_lyrics", "Lyrics", "", "lyrics", SystemColors.PURPLE_RGB, List.of(
 				new SettingsView.Group(UNTITLED, List.of(lyricPlaces)),
 				new SettingsView.Group(GROUP_SCREEN, List.of(highlightBox, lyricsColor, lyricsCustom)),
-				new SettingsView.Group(GROUP_WORLD, List.of(worldPreset, worldPlacement, worldSize, cutoutFlow, cutoutColors, cutoutKeyBox, worldGlow, worldGlowColor, worldGlowCustom, cutoutSymbols)),
+				new SettingsView.Group(GROUP_WORLD, List.of(worldPreset, worldPlacement, worldThroughBlocks, worldSize, cutoutFlow, cutoutColors, cutoutKeyBox, worldGlow, worldGlowColor, worldGlowCustom, cutoutSymbols)),
 				new SettingsView.Group(UNTITLED_2, List.of(adlibs))));
 		}
 		return lyricsView;
+	}
+
+	@Override
+	protected void addKey(net.minecraft.client.KeyMapping mapping, KeySetting.Where where) {
+		super.addKey(mapping, where);
+		keysView = null; // made again with the new key
 	}
 
 	/** @return the sub-page of the keys */
@@ -2526,7 +2527,7 @@ public class MusicFeature extends Feature implements EditableHud {
 		if (moreView == null) {
 			moreView = new SettingsView("music_more", "More", "", "sliders", SystemColors.GRAY_RGB, List.of(
 				new SettingsView.Group("Player", List.of(windowScale, textWidth, show, accent, panelBackground, glow)),
-				new SettingsView.Group("Lyrics", List.of(lyrics, bracketAdlibs, safeLyrics, timingMode, lyricTiming)),
+				new SettingsView.Group("Lyrics", List.of(lyrics, safeLyrics, timingMode, lyricTiming)),
 				new SettingsView.Group("World lyrics", List.of(worldTextColor, worldTextCustom, worldFont, worldLinger, worldLinesAtOnce, worldGroupFast,
 					worldGroupSeconds, worldFade)),
 				new SettingsView.Group("Cover", List.of(onlineCovers))));
@@ -2564,6 +2565,17 @@ public class MusicFeature extends Feature implements EditableHud {
 	@Override
 	public List<Setting<?>> pageSettings() {
 		return List.of(nowPlaying, overview);
+	}
+
+	/** @return the sub-page a setting is shown on, for the search (2026-11-29: a result led to the overview only); null for one on none of them */
+	@Override
+	public Feature viewOf(Setting<?> setting) {
+		for (SettingsView view : List.of(whereView(), lyricsView(), sourceView(), keysView(), moreView())) {
+			if (view.settings().contains(setting)) {
+				return view;
+			}
+		}
+		return super.viewOf(setting);
 	}
 
 	/** Registers the music keys and shows them in the Keys group of the settings. Called during mod initialization. */

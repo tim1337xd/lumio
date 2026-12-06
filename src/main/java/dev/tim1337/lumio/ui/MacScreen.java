@@ -16,8 +16,8 @@ import dev.tim1337.lumio.api.experimental.motion.Spring;
 import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.FeatureManager;
 import dev.tim1337.lumio.config.RecentChanges;
+import dev.tim1337.lumio.config.SettingsView;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
-import dev.tim1337.lumio.config.setting.ButtonSetting;
 import dev.tim1337.lumio.config.setting.ColorRowSetting;
 import dev.tim1337.lumio.config.setting.ColorSetting;
 import dev.tim1337.lumio.config.setting.FeatureGroupSetting;
@@ -27,13 +27,15 @@ import dev.tim1337.lumio.config.setting.SearchHitSetting;
 import dev.tim1337.lumio.config.setting.Setting;
 import dev.tim1337.lumio.menu.FeatureListFeature;
 import dev.tim1337.lumio.menu.HomeFeature;
+import dev.tim1337.lumio.menu.HomeLinks;
 import dev.tim1337.lumio.menu.MenuFeature;
 import dev.tim1337.lumio.ui.controls.ListDropdownControl;
 import dev.tim1337.lumio.ui.controls.SegmentFit;
+import dev.tim1337.lumio.ui.controls.WorkTag;
 import dev.tim1337.lumio.ui.controls.ButtonControl;
 import dev.tim1337.lumio.ui.controls.ColorSwatchControl;
 import dev.tim1337.lumio.ui.controls.FeatureListControl;
-import dev.tim1337.lumio.ui.controls.KeyControl;
+import dev.tim1337.lumio.ui.controls.ComboRecorder;
 import dev.tim1337.lumio.ui.controls.SwitchControl;
 import dev.tim1337.lumio.util.ModVersion;
 
@@ -91,26 +93,6 @@ public class MacScreen extends Screen {
 	private static final Map<Integer, Double> SCROLLS = new HashMap<>();
 	/** The open tab of every page and settings window, by name, so the menu reopens where it was. */
 	private static final Map<Integer, String> TABS = new HashMap<>();
-	/** Expanded collapsible groups, keyed by page and group name. Collapsed ones only show their switch. */
-	private static final Set<String> OPEN_GROUPS = new HashSet<>();
-	/** The name of the row a folded group shows. */
-	private static final String FOLD_LABEL = "Fine-tune";
-	private static final String FOLD_SEPARATOR = " · ";
-
-	/** @return the names of a folded group's settings, for its row: "Edge light · Saturation" */
-	private static String foldedNames(List<Entry> entries, String folder) {
-		StringBuilder names = new StringBuilder();
-		for (Entry each : entries) {
-			if (each.collapsible() && each.folder().equals(folder)) {
-				if (!names.isEmpty()) {
-					names.append(FOLD_SEPARATOR);
-				}
-				names.append(each.setting().labelText());
-			}
-		}
-		return names.toString();
-	}
-
 	private static final float MIN_ZOOM = MenuLayout.MIN_ZOOM;
 	/** The room between the end of the sidebar's list and the fixed part under it. */
 	private static final int SIDEBAR_BOTTOM_ROOM = 8;
@@ -156,7 +138,7 @@ public class MacScreen extends Screen {
 
 		Group(String title, List<Row> rows) {
 			this.title = title;
-			this.upperTitle = headingOf(title).toUpperCase(Locale.ROOT);
+			this.upperTitle = SheetRows.headingOf(title).toUpperCase(Locale.ROOT);
 			this.rows = rows;
 		}
 
@@ -288,6 +270,8 @@ public class MacScreen extends Screen {
 	private String headerDescription = "";
 	private List<Setting<?>> visibleSettings = List.of();
 	private long lastShownCheck;
+	/** {@link Setting#changes()} when the page's rows were last compared with what shows: a value changed elsewhere is followed on the next frame. */
+	private int changesSeen = Integer.MIN_VALUE;
 
 	private int windowX;
 	/** The top of the window on screen, the point it is zoomed around; the menu's top bar lies between it and {@link #windowY}, where its body starts. */
@@ -412,6 +396,18 @@ public class MacScreen extends Screen {
 	}
 
 	/** Opens a feature's settings: in the pane inside the menu if the menu is open, otherwise in a window; closing it returns to the previous screen. */
+	/** Opens a feature's settings as {@link #openEdit} does, scrolled to one of its rows, which is briefly highlighted. */
+	public static void openEditAt(Feature feature, Setting<?> setting) {
+		openEdit(feature);
+		if (Minecraft.getInstance().gui.screen() instanceof MacScreen menu) {
+			if (menu.editor != null && menu.editor.single == (feature.isChild() ? feature.parent() : feature)) {
+				menu.editor.pendingSetting = setting;
+			} else {
+				menu.pendingSetting = setting;
+			}
+		}
+	}
+
 	public static void openEdit(Feature feature) {
 		Minecraft client = Minecraft.getInstance();
 		Feature target = feature.isChild() ? feature.parent() : feature;
@@ -1681,7 +1677,8 @@ public class MacScreen extends Screen {
 			paneTargetY += centerY - fromY;
 		}
 		float halfW = windowWidth * zoomTarget / 2f;
-		float halfH = windowHeight * zoomTarget / 2f;
+		// the whole window snaps, its top bar included: the center is the frame's (see placeWindow)
+		float halfH = fullHeight * zoomTarget / 2f;
 		if (free) {
 			snap.free(centerX - halfW, centerY - halfH);
 		} else {
@@ -1795,36 +1792,13 @@ public class MacScreen extends Screen {
 		}
 		dragged = null;
 		Feature page = page();
-		List<Entry> entries = pageEntries();
-		visibleSettings = entries.stream().map(Entry::setting).toList();
+		List<SheetRows.Entry> entries = pageEntries();
+		visibleSettings = entries.stream().map(SheetRows.Entry::setting).toList();
 
 		Map<String, Group> byTitle = new LinkedHashMap<>();
-		// a folder is a feature (or page group) that expands and collapses: its first setting is always shown, the rest when expanded
-		Map<String, Integer> folderCount = new HashMap<>();
-		for (Entry entry : entries) {
+		for (SheetRows.Entry entry : entries) {
 			Setting<?> setting = entry.setting();
 			Group group = byTitle.computeIfAbsent(entry.title(), t -> new Group(t, new ArrayList<>()));
-			if (entry.collapsible()) {
-				String key = key() + ":" + entry.folder();
-				boolean open = OPEN_GROUPS.contains(key);
-				int count = folderCount.merge(entry.folder(), 1, Integer::sum);
-				if (count == 1) {
-					// one row stands for the folded group: "Fine-tune", with the names of what it holds, and Show or Hide
-					var toggle = new ButtonSetting("fold_" + entry.folder(), Component.literal(FOLD_LABEL), Component.literal(open ? "Hide" : "Show"), false, () -> {
-						if (!OPEN_GROUPS.remove(key)) {
-							OPEN_GROUPS.add(key);
-						}
-						rebuildRequested = true;
-					});
-					toggle.setDescription(foldedNames(entries, entry.folder()));
-					Control toggleControl = toggle.createControl(this::onSettingChanged);
-					controls.put(toggle, toggleControl);
-					group.rows().add(new Row(toggle, toggleControl));
-				}
-				if (!open) {
-					continue;
-				}
-			}
 			if (setting instanceof ColorSetting color && color.rowLabel() != null) {
 				// colors sharing a row are collected into it; its control is made once all of them are known
 				Row last = group.rows().isEmpty() ? null : group.rows().getLast();
@@ -2011,13 +1985,17 @@ public class MacScreen extends Screen {
 		return count;
 	}
 
+	/** The HUD editor as a search result, by its name in the sidebar and by what is done there. */
+	private static final String HUD_EDITOR = "Edit HUD layout";
+	static final String HUD_EDITOR_WORDS = HUD_EDITOR + " editor reset position place";
+
 	/** Builds the search results: settings of every page whose name, group or page matches the query, grouped by page. */
 	private void buildSearch() {
 		controls.clear();
 		groups.clear();
 		focused = null;
 		dragged = null;
-		String[] words = query.strip().toLowerCase(Locale.ROOT).split("\\s+");
+		String[] words = SettingsSearch.words(query);
 		List<Setting<?>> shown = new ArrayList<>();
 		// three kinds of results, in this order: pages and categories, features, settings; each leads to where it lives
 		Group pageHits = new Group("Pages", new ArrayList<>());
@@ -2028,7 +2006,7 @@ public class MacScreen extends Screen {
 			Feature page = pages.get(i);
 			FeatureListFeature parent = page instanceof FeatureListFeature list ? list.parentPage() : null;
 			String name = page.nameText();
-			if (!matchesWords(words, parent == null ? name : parent.nameText() + " " + name)) {
+			if (!SettingsSearch.matches(words, parent == null ? name : parent.nameText() + " " + name)) {
 				continue;
 			}
 			final int index = i;
@@ -2036,43 +2014,41 @@ public class MacScreen extends Screen {
 			number = addHit(pageHits, shown, new SearchHitSetting("hit_" + number, Component.literal(name), kind, () -> showFromSearch(index))
 				.withIcon(page.iconName(), page.iconRgb()), number);
 		}
-		for (Feature feature : FeatureManager.features()) {
-			if (feature.isChild() || feature instanceof HomeFeature || feature instanceof FeatureListFeature) {
-				continue;
+		if (SettingsSearch.matches(words, HUD_EDITOR_WORDS)) {
+			// places are reset in the HUD editor, no longer on the sheets
+			number = addHit(pageHits, shown, new SearchHitSetting("hit_" + number, Component.literal(HUD_EDITOR), "Places and sizes on the screen",
+				() -> minecraft.setScreenAndShow(new HudEditScreen())).withIcon("layout", SystemColors.GRAY_RGB), number);
+		}
+		for (HomeLinks link : HomeLinks.ALL) {
+			if (SettingsSearch.matches(words, link.searchText())) {
+				number = addHit(pageHits, shown, new SearchHitSetting("hit_" + number, Component.literal(link.title()), "Opens in your browser, after you confirm",
+					link::ask).withIcon(link.icon(), SystemColors.GRAY_RGB), number);
 			}
-			String featureName = feature.nameText();
-			int pageIndex = pageOf(feature);
+		}
+		for (SettingsSearch.Hit found : SettingsSearch.find(words, FeatureManager.features(), feature -> pageOf(feature) >= 0 || feature.homePage() != null,
+			setting -> pageShowing(setting) >= 0)) {
+			Feature feature = found.feature();
+			Setting<?> setting = found.setting();
+			int pageIndex = pageOf(SheetRows.sheetOf(feature));
 			Feature page = pageIndex >= 0 ? pages.get(pageIndex) : feature;
-			if (!(feature instanceof MenuFeature) && matchesWords(words, featureName + " " + feature.searchWordsText())) {
-				final Feature opened = feature;
-				var hit = new SearchHitSetting("hit_" + number, Component.literal(featureName), "Feature  ·  " + pathOf(page), () -> jumpTo(opened, null),
-					opened.isSwitchable() ? opened::isEnabled : null, () -> {
-						opened.toggle();
+			SearchHitSetting hit;
+			if (setting == null) {
+				String path = "Feature  ·  " + pathOf(page) + (found.path().isEmpty() ? "" : SettingsSearch.STEP + found.path());
+				hit = new SearchHitSetting("hit_" + number, Component.literal(feature.nameText()), path, () -> jumpTo(feature, null),
+					feature.isSwitchable() ? feature::isEnabled : null, () -> {
+						feature.toggle();
 						FeatureManager.saveSoon();
-					});
-				number = addHit(featureHits, shown, hit.withIcon(page.iconName(), page.iconRgb()).workInProgress(opened.isWorkInProgress()), number);
-			}
-			for (Setting<?> setting : feature.settings()) {
-				if (!setting.isVisible() || !setting.searchable() || setting instanceof FeatureRowSetting || setting instanceof FeatureGroupSetting || setting instanceof dev.tim1337.lumio.config.setting.FeatureCardsSetting || setting.key().equals("enabled")) {
-					continue;
-				}
-				String section = feature.sectionOf(setting) == null ? "" : feature.sectionOf(setting);
-				String explanation = setting.description() == null ? "" : setting.description();
-				if (!matchesWords(words, setting.labelText() + " " + section + " " + explanation + " " + setting.searchText())) {
-					continue;
-				}
-				final Feature owner = feature;
-				final Setting<?> target = setting;
-				String where = pathOf(section);
-				String path = "Setting  ·  " + featureName + (where.isEmpty() ? "" : "  ›  " + where);
-				var hit = setting instanceof BooleanSetting flag
-					? new SearchHitSetting("hit_" + number, setting.label(), path, () -> jumpTo(owner, target), flag::get, () -> {
+					}).workInProgress(feature.isWorkInProgress());
+			} else {
+				String path = "Setting  ·  " + found.path();
+				hit = setting instanceof BooleanSetting flag
+					? new SearchHitSetting("hit_" + number, setting.label(), path, () -> jumpTo(feature, setting), flag::get, () -> {
 						flag.set(!flag.get());
 						FeatureManager.saveSoon();
 					})
-					: new SearchHitSetting("hit_" + number, setting.label(), path, () -> jumpTo(owner, target));
-				number = addHit(settingHits, shown, hit.withIcon(page.iconName(), page.iconRgb()), number);
+					: new SearchHitSetting("hit_" + number, setting.label(), path, () -> jumpTo(feature, setting));
 			}
+			number = addHit(setting == null ? featureHits : settingHits, shown, hit.withIcon(page.iconName(), page.iconRgb()), number);
 		}
 		for (Group group : List.of(pageHits, featureHits, settingHits)) {
 			if (!group.rows().isEmpty()) {
@@ -2092,26 +2068,6 @@ public class MacScreen extends Screen {
 		return number + 1;
 	}
 
-	/** @return whether every word of the query starts a word of the text, ignoring case: "min", "mining" and "skyblock mining" find "SkyBlock Mining" */
-	private static boolean matchesWords(String[] words, String text) {
-		String lower = text.toLowerCase(Locale.ROOT);
-		for (String word : words) {
-			if (!word.isEmpty() && !startsWord(lower, word)) {
-				return false;
-			}
-		}
-		return true;
-	}
-
-	private static boolean startsWord(String text, String word) {
-		for (int at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
-			if (at == 0 || !Character.isLetterOrDigit(text.charAt(at - 1))) {
-				return true;
-			}
-		}
-		return false;
-	}
-
 	/** @return the sidebar page a feature lives on: the page that is the feature, or the page listing it, a category before its parent; or -1 */
 	private int pageOf(Feature feature) {
 		int found = -1;
@@ -2125,6 +2081,17 @@ public class MacScreen extends Screen {
 			}
 		}
 		return found;
+	}
+
+	/** @return the sidebar page that shows a setting among its own rows (such as a category page's lead settings), or -1 */
+	private int pageShowing(Setting<?> setting) {
+		for (int i = 0; i < pages.size(); i++) {
+			Feature page = pages.get(i);
+			if (page.settings().contains(setting) || page.shownSettings().contains(setting)) {
+				return i;
+			}
+		}
+		return -1;
 	}
 
 	/** @return where a page is, for a search result: "SkyBlock › Mining" for a category, otherwise its name */
@@ -2172,8 +2139,19 @@ public class MacScreen extends Screen {
 			jumpTo(home, null);
 			return;
 		}
-		Feature shown = home != null ? home : feature;
+		// a part of another feature is a section of that feature's sheet, its switch first
+		Feature sheet = SheetRows.sheetOf(feature);
+		if (sheet != feature && setting == null) {
+			Setting<?> first = SheetRows.firstOf(feature);
+			jumpTo(first == null ? sheet : feature, first);
+			return;
+		}
+		Feature shown = home != null ? home : sheet;
 		int index = pageOf(shown);
+		if (index < 0 && setting != null) {
+			// a feature no page lists, whose setting a page shows (a page's lead settings): that page
+			index = pageShowing(setting);
+		}
 		if (index >= 0) {
 			goToPage(index);
 		} else {
@@ -2200,17 +2178,22 @@ public class MacScreen extends Screen {
 			return;
 		}
 		Feature page = index >= 0 ? pages.get(index) : null;
-		boolean onPage = page == feature || page instanceof FeatureListFeature list && list.holdsAll(feature)
+		boolean onPage = page == sheet || page instanceof FeatureListFeature list && list.holdsAll(sheet)
 			|| setting != null && page != null && (page.settings().contains(setting) || page.shownSettings().contains(setting));
-		if (onPage || !FeatureListControl.editable(feature)) {
+		if (onPage || !FeatureListControl.editable(sheet)) {
 			closeEditor();
-			pendingSetting = setting != null ? setting : rowOf(page, feature);
+			feature.reveal(setting);
+			pendingSetting = setting != null ? setting : rowOf(page, sheet);
 			return;
 		}
 		// the feature's row is shown in the list, and its settings in the pane
-		pendingSetting = rowOf(page, feature);
-		if (editor == null || paneClosing || editor.single != feature) {
-			openEditor(feature);
+		pendingSetting = rowOf(page, sheet);
+		if (editor == null || paneClosing || editor.single != sheet) {
+			openEditor(sheet);
+		}
+		// the setting is on the pane's own rows: a pane kept open may still show one of its sheets, where the row is not (2026-11-29)
+		while (editor.subPage != null && editor.closeSubPage()) {
+			// back one sheet at a time, to the pane's own rows
 		}
 		editor.pendingSetting = setting;
 	}
@@ -2233,12 +2216,12 @@ public class MacScreen extends Screen {
 		return tabSwitch < 1f;
 	}
 
-	/** Reveals the pending target: opens its tab group and folder, scrolls the page to it and highlights it. */
+	/** Reveals the pending target: opens its tab, scrolls the page to it and highlights it. */
 	private void resolvePending() {
 		Setting<?> wanted = pendingSetting;
-		Entry found = null;
-		for (Entry entry : entriesOf(page())) {
-			if (entry.setting() == wanted) {
+		SheetRows.Entry found = null;
+		for (SheetRows.Entry entry : entriesOf(page())) {
+			if (SheetRows.shows(entry.setting(), wanted)) {
 				found = entry;
 				break;
 			}
@@ -2249,7 +2232,7 @@ public class MacScreen extends Screen {
 		}
 		if (!subTitles.isEmpty() && !found.title().isEmpty()) {
 			// by the tab part of the group's title: "Glass and glow · " is on the tab Glass and glow
-			int tab = subTitles.indexOf(tabOf(found.title()));
+			int tab = subTitles.indexOf(SheetRows.tabOf(found.title()));
 			if (tab >= 0 && tab != subIndex) {
 				subIndex = tab;
 				subTitle = null;
@@ -2257,19 +2240,15 @@ public class MacScreen extends Screen {
 				return;
 			}
 		}
-		if (found.collapsible() && OPEN_GROUPS.add(key() + ":" + found.folder())) {
-			rebuildRequested = true;
-			return;
-		}
 		// the highlight waits until the page has settled: no rows still fading out under the others
 		if (contentSwitching()) {
 			return;
 		}
 		for (Placed p : placed) {
 			for (int i = 0; i < p.group.rows().size(); i++) {
-				if (p.group.rows().get(i).setting() == wanted) {
+				if (SheetRows.shows(p.group.rows().get(i).setting(), wanted)) {
 					scrollTarget = Mth.clamp(p.rowTops[i] - contentTop + scroll - 60, 0, maxScroll());
-					highlightSetting = wanted;
+					highlightSetting = p.group.rows().get(i).setting();
 					highlightUntil = System.nanoTime() + HIGHLIGHT_NANOS;
 					pendingSetting = null;
 					return;
@@ -2379,86 +2358,38 @@ public class MacScreen extends Screen {
 		}
 	}
 
-	/** A setting on a page, with the title of its group. */
-	private record Entry(Setting<?> setting, String title, boolean collapsible, String folder) {
-	}
-
-	// subcategory tabs of a feature window: the page groups, one at a time, selected at the top
+	// the tabs of a page that asks for them: its groups, one tab at a time, selected at the top
 	private int subIndex;
 	private List<String> subTitles = List.of();
 
 	/** Name of the open tab, kept when the set of tabs changes. */
 	private String subTitle;
 
-	/** @return the number of settings of a feature and its children in this window, visible or not */
-	private int settingCount(Feature feature) {
-		int count = 0;
-		for (Setting<?> setting : feature.settings()) {
-			if (!setting.key().equals("enabled")) {
-				count++;
-			}
+	private List<SheetRows.Entry> pageEntries() {
+		List<SheetRows.Entry> all = entriesOf(page());
+		// a sheet is one list with sections; tabs only where a page asks for them: Menu settings and a category page as long as Dungeons
+		if (searching() || !page().alwaysTabbed()) {
+			subTitles = List.of();
+			return all;
 		}
-		for (Feature part : feature.children()) {
-			count += part.settings().size();
-		}
-		return count;
-	}
-
-	private List<Entry> pageEntries() {
-		List<Entry> all = entriesOf(page());
-		// A feature made of others (corpses: highlight and profit) gets one tab per part with all its groups, and its switch on top. One tab per
-		// group per part ("Corpse highlight / Sharing") made a long tab row, including tabs containing only a switch.
-		if (single != null && !page().children().isEmpty() && !searching()) {
-			List<String> parts = new ArrayList<>();
-			for (Entry entry : all) {
-				if (!entry.folder().isEmpty() && !parts.contains(entry.folder())) {
-					parts.add(entry.folder());
-				}
-			}
-			if (parts.size() >= 2) {
-				if (subTitle != null && parts.contains(subTitle)) {
-					subIndex = parts.indexOf(subTitle);
-				}
-				subTitles = parts;
-				subIndex = Mth.clamp(subIndex, 0, parts.size() - 1);
-				String chosen = parts.get(subIndex);
-				subTitle = chosen;
-				List<Entry> shown = new ArrayList<>();
-				for (Entry entry : all) {
-					if (entry.folder().isEmpty()) {
-						shown.add(entry); // the feature's own settings
-					} else if (entry.folder().equals(chosen)) {
-						String section = entry.setting().section();
-						shown.add(new Entry(entry.setting(), section == null ? "" : section, false, entry.folder()));
-					}
-				}
-				return shown;
-			}
-		}
-		// groups become tabs only with very many settings (a feature window), or on pages that request it
-		boolean list = page() instanceof FeatureListFeature;
-		boolean tabbed = list ? ((FeatureListFeature) page()).isTabbed() : single != null || page().alwaysTabbed();
 		List<String> titles = new ArrayList<>();
-		for (Entry entry : all) {
+		for (SheetRows.Entry entry : all) {
 			// the untitled group (holding the feature switch) is always shown and gets no tab; neither does Reset, which is an action rather than a
 			// settings group: it appears at the end of every tab
-			if (!entry.title().isEmpty() && !entry.title().equals("Reset") && !titles.contains(tabOf(entry.title()))) {
-				titles.add(tabOf(entry.title()));
+			if (!entry.title().isEmpty() && !entry.title().equals("Reset") && !titles.contains(SheetRows.tabOf(entry.title()))) {
+				titles.add(SheetRows.tabOf(entry.title()));
 			}
 		}
-		// Whether to use tabs is decided by all settings of the page, including hidden ones: a setting that hides others (a style with fewer
-		// options) must not make the tabs disappear and the whole page change under the mouse.
-		int size = list ? all.size() : settingCount(page());
-		if (!tabbed || page().neverTabbed() || searching() || (size < (list ? 8 : 16) && !page().alwaysTabbed()) || titles.size() < 2) {
+		if (titles.size() < 2) {
 			subTitles = List.of();
 			return all;
 		}
 		if (tabFor != null) {
-			for (Entry entry : all) {
+			for (SheetRows.Entry entry : all) {
 				boolean listed = entry.setting() instanceof FeatureRowSetting row && row.feature() == tabFor
 					|| entry.setting() instanceof FeatureGroupSetting group && group.features().contains(tabFor);
-				if (listed && titles.contains(tabOf(entry.title()))) {
-					subTitle = tabOf(entry.title());
+				if (listed && titles.contains(SheetRows.tabOf(entry.title()))) {
+					subTitle = SheetRows.tabOf(entry.title());
 					break;
 				}
 			}
@@ -2472,30 +2403,9 @@ public class MacScreen extends Screen {
 		subIndex = Mth.clamp(subIndex, 0, titles.size() - 1);
 		String chosen = titles.get(subIndex);
 		subTitle = chosen;
-		return all.stream().filter(entry -> entry.title().isEmpty() || entry.title().equals("Reset") || tabOf(entry.title()).equals(chosen)).toList();
+		return all.stream().filter(entry -> entry.title().isEmpty() || entry.title().equals("Reset") || SheetRows.tabOf(entry.title()).equals(chosen)).toList();
 	}
 
-	/** Between a group's tab and its heading: "Look · Theme" is the group Theme on the tab Look. */
-	private static final String TAB_SEPARATOR = " · ";
-
-	/** @return the tab a group belongs to: the part of its title before " · ", or the whole title */
-	static String tabOf(String title) {
-		int at = title.indexOf(TAB_SEPARATOR);
-		return at < 0 ? title : title.substring(0, at);
-	}
-
-	/** @return where a group is, for a search result: "Glass and glow  ›  Glass", or only the tab for a group without a heading */
-	static String pathOf(String title) {
-		String tab = tabOf(title);
-		String heading = headingOf(title);
-		return tab.equals(title) ? title : heading.isBlank() ? tab : tab + "  ›  " + heading;
-	}
-
-	/** @return the heading a group shows: the part of its title after " · ", or the whole title */
-	static String headingOf(String title) {
-		int at = title.indexOf(TAB_SEPARATOR);
-		return at < 0 ? title : title.substring(at + TAB_SEPARATOR.length());
-	}
 	private static final int TAB_HEIGHT = 20;
 	/** Padding on each side of a tab's name; it shrinks down to the minimum when the tabs do not fit otherwise. */
 	private static final int TAB_PAD = 10;
@@ -2533,9 +2443,8 @@ public class MacScreen extends Screen {
 	};
 
 	/** @return top of the tab bar: below the header, or below the title bar in a settings window */
-	// a settings window with tabs has what the feature does above them, once, not in every tab
 	private int tabsY() {
-		return single != null ? windowY + TITLE_BAR + 8 + introAbove : windowY + 62;
+		return single != null ? windowY + TITLE_BAR + 8 : windowY + 62;
 	}
 
 	/** Draws the tabs as a segmented control: a track with a pill under the selected tab, which slides when another one is picked. */
@@ -2603,27 +2512,17 @@ public class MacScreen extends Screen {
 			}
 			if (tagRoom > 0) {
 				// a tab still being tested: a small tag after its name
-				int tagX = Math.round(nameX + nameWidth) + WORK_TAG_GAP;
-				int tagWidth = tagRoom - WORK_TAG_GAP;
-				ui.rounded(tagX, y + (TAB_HEIGHT - WORK_TAG_HEIGHT) / 2, tagWidth, WORK_TAG_HEIGHT, Radius.box(WORK_TAG_HEIGHT),
-					Ui.withOpacity(FeatureListControl.WORK_COLOR, 0.2f));
-				ui.textAtScaled(Feature.WORK_IN_PROGRESS_SHORT, tagX + WORK_TAG_PAD, y + TAB_HEIGHT / 2f - TEXT_HALF_HEIGHT * TextScale.SMALL, TextScale.SMALL,
-					Ui.mix(palette.text(), palette.coloredText(FeatureListControl.WORK_COLOR), 0.55f));
+				WorkTag.drawAfter(ui, nameX + nameWidth, y + TAB_HEIGHT / 2f);
 			}
 		}
 	}
-
-	/** The tag after the name of a tab still being tested: the gap before it, its padding and its height. */
-	private static final int WORK_TAG_GAP = 5;
-	private static final int WORK_TAG_PAD = 4;
-	private static final int WORK_TAG_HEIGHT = 11;
 
 	/** @return the room the "work in progress" tag takes after a tab's name, with its gap; 0 for a tab without it */
 	private int workTagRoom(Ui ui, String tab) {
 		if (!(page() instanceof FeatureListFeature list) || !list.isWorkInProgress(tab)) {
 			return 0;
 		}
-		return WORK_TAG_GAP + 2 * WORK_TAG_PAD + (int) Math.ceil(ui.widthScaled(Feature.WORK_IN_PROGRESS_SHORT, TextScale.SMALL));
+		return WorkTag.room(ui);
 	}
 
 	/**
@@ -2668,8 +2567,6 @@ public class MacScreen extends Screen {
 		final List<Placed> placed = new ArrayList<>();
 		final List<Placed> pool = new ArrayList<>();
 		final List<Control> controls;
-		final List<String> intro;
-		final int introY;
 		/**
 		 * Whether its rows have the controls of the new content (the same page with other rows). A control has one place, so such content is
 		 * laid out again in every frame of the switch, and what stands where it stood is drawn once, at its full light.
@@ -2679,11 +2576,9 @@ public class MacScreen extends Screen {
 		final Feature sheet;
 		final int sheetTop;
 
-		Outgoing(List<Group> groups, List<Control> controls, List<String> intro, int introY, boolean shared, Feature sheet, int sheetTop) {
+		Outgoing(List<Group> groups, List<Control> controls, boolean shared, Feature sheet, int sheetTop) {
 			this.groups = groups;
 			this.controls = controls;
-			this.intro = intro;
-			this.introY = introY;
 			this.shared = shared;
 			this.sheet = sheet;
 			this.sheetTop = sheetTop;
@@ -2702,8 +2597,7 @@ public class MacScreen extends Screen {
 			tabSwitch = 1f;
 			return;
 		}
-		Outgoing kept = new Outgoing(new ArrayList<>(shown), shared ? List.of() : new ArrayList<>(controlList), introFixed ? List.of() : introLines, introY, shared,
-			showsSheet() ? subPage : null, sheetTop());
+		Outgoing kept = new Outgoing(new ArrayList<>(shown), shared ? List.of() : new ArrayList<>(controlList), shared, showsSheet() ? subPage : null, sheetTop());
 		// its places leave the pool: the next layout must not write over them
 		kept.placed.addAll(placed);
 		kept.pool.addAll(placed);
@@ -2740,11 +2634,6 @@ public class MacScreen extends Screen {
 		if (slide != 0f) {
 			ui.graphics.pose().pushMatrix();
 			ui.graphics.pose().translate(-slide, 0f);
-		}
-		if (!old.shared && !old.intro.isEmpty()) {
-			Ui.setAlpha(before * (1f - eased));
-			drawIntro(ui, old.intro, old.introY);
-			Ui.setAlpha(before);
 		}
 		for (Placed p : old.placed) {
 			drawGroup(ui, p, -1, -1);
@@ -2818,45 +2707,12 @@ public class MacScreen extends Screen {
 		return -1;
 	}
 
-	/** Group (and tab) of the style settings edited in the HUD editor, such as the colors of each status bar. */
-	private static final String STYLE_SECTION = "Style";
-
-	/** @return the settings shown on a feature's page: its own and those of its child features */
-	private List<Entry> entriesOf(Feature feature) {
-		List<Entry> own = new ArrayList<>();
-		for (Setting<?> setting : feature.shownSettings()) {
-			// the feature switch lives in the feature list and the window's title bar, not in its settings; a settings window has its reset in the
-			// footer instead of a row
-			if (RowGuard.visible(setting) && !setting.key().equals("enabled")
-				&& !(setting.key().equals(RESET_KEY) && footerFeature() != null && footerFeature().settings().contains(setting))) {
-				// the style settings that used to be in a window of their own, edited from the HUD editor, have a Style tab
-				String section = setting.isEditorOnly() ? STYLE_SECTION : feature.sectionOf(setting) == null ? "" : feature.sectionOf(setting);
-				own.add(new Entry(setting, section, !setting.isEditorOnly() && feature.isCollapsible(feature.sectionOf(setting)), section));
-			}
-		}
-		// groups the feature wants last (panel appearance, shared by every panel) follow its own groups, in order
-		Set<String> trailing = feature.trailingSections();
-		if (!trailing.isEmpty()) {
-			List<Entry> later = new ArrayList<>();
-			own.removeIf(entry -> trailing.contains(entry.title()) && later.add(entry));
-			own.addAll(later);
-		}
-		List<Entry> parts = new ArrayList<>();
-		for (Feature part : feature.children()) {
-			for (Setting<?> setting : part.settings()) {
-				if (setting.isVisible()) {
-					// a child feature is a folder; its own groups are named after it
-					String name = part.name().getString();
-					String section = setting.section();
-					parts.add(new Entry(setting, section == null || section.isEmpty() || section.equals("Reset") ? name : name + "  /  " + section, true, name));
-				}
-			}
-		}
-		// child settings first, then the page's own entries such as a reset-all
-		List<Entry> entries = new ArrayList<>(parts);
-		entries.addAll(own);
-		return entries;
+	/** @return the settings shown on a feature's page with their sections, and those of its parts; a settings window has its reset in the footer instead of a row */
+	private List<SheetRows.Entry> entriesOf(Feature feature) {
+		Feature footer = footerFeature();
+		return SheetRows.of(feature, footer == null || feature.shownSettings().stream().noneMatch(setting -> setting.key().equals(SheetRows.RESET_KEY) && footer.settings().contains(setting)));
 	}
+
 	private void onSettingChanged() {
 		FeatureManager.saveSoon();
 		countChanged();
@@ -2869,7 +2725,7 @@ public class MacScreen extends Screen {
 		}
 		// A setting can change which others are visible. Controls cannot be replaced while one of them is handling the change, so the rebuild
 		// happens on the next frame.
-		if (!pageEntries().stream().map(Entry::setting).toList().equals(visibleSettings)) {
+		if (!pageEntries().stream().map(SheetRows.Entry::setting).toList().equals(visibleSettings)) {
 			rebuildRequested = true;
 		}
 	}
@@ -2906,13 +2762,18 @@ public class MacScreen extends Screen {
 	 */
 	private void closePaneOffList() {
 		Feature page = pages.get(selectedIndex);
-		if (editor != null && !paneClosing && (!hostsPane(page) || editor.single != null && !lists(page, editor.single))) {
+		if (editor != null && !paneClosing && (!hostsPane(page) || editor.single != null && !lists(page, editor.single) && !linksTo(page, editor.single))) {
 			closeEditor();
 		}
 	}
 
 	private static boolean hostsPane(Feature page) {
 		return page instanceof FeatureListFeature list && list.opensFeatures() || page instanceof HomeFeature;
+	}
+
+	/** @return whether a page shows a feature of another page as a link row: its settings may stay open beside that page too */
+	private static boolean linksTo(Feature page, Feature feature) {
+		return page instanceof FeatureListFeature list && list.linksTo(feature);
 	}
 
 	/** @return whether a page lists a feature in its own list, so the feature's settings in the pane belong next to it */
@@ -2942,20 +2803,10 @@ public class MacScreen extends Screen {
 	private static final int SUB_LINE_INSET = 3;
 	private static final float SUB_LINE_OPACITY = 0.85f;
 	private static final int FOOTER_HEIGHT = 30;
-	private static final int INTRO_LINE = 11;
-	private static final int INTRO_MAX_LINES = 4;
-	/** Key of the reset row of a feature, which a settings window shows in its footer instead. */
-	private static final String RESET_KEY = "reset_page";
 	private static final int TITLE_TILE = 20;
 	private static final int TITLE_ICON = 12;
 	private static final float TITLE_SCALE = 1.15f;
 
-	/** The introduction of a settings window: the feature's description, wrapped, and where it was laid out. */
-	private List<String> introLines = List.of();
-	/** Whether the introduction stands above the tabs, fixed, and how tall it is there; 0 when it scrolls with the settings. */
-	private boolean introFixed;
-	private int introAbove;
-	private int introY;
 	/** The master switch in a settings window's title bar. */
 	private final Spring headerSwitch = Spring.bouncy(Spring.DEFAULT);
 	private boolean headerSwitchSet;
@@ -2971,13 +2822,9 @@ public class MacScreen extends Screen {
 	private int changedCount;
 	private String footerText = "";
 
-	/** @return whether this is a feature's settings window (not a HUD style window, not the menu settings), which has an intro and a footer */
+	/** @return whether this is a feature's settings window (not a HUD style window, not the menu settings), which has a footer */
 	private boolean featureWindow() {
 		return single != null && !(single instanceof MenuFeature);
-	}
-
-	private boolean hasIntro() {
-		return featureWindow() && !searching() && !showsSheet();
 	}
 
 	private boolean hasFooter() {
@@ -2990,7 +2837,8 @@ public class MacScreen extends Screen {
 	 */
 	private Feature footerFeature() {
 		if (featureWindow()) {
-			return single;
+			// a window whose rows are no settings has none to count or reset (Reset numbers)
+			return single instanceof SettingsView view && !view.hasFooter() ? null : single;
 		}
 		// a page in tabs that resets one tab at a time (Menu settings); not over search results, which are no tab
 		if (single == null && !pages.isEmpty() && page().resetsByTab() && !searching()) {
@@ -2999,7 +2847,7 @@ public class MacScreen extends Screen {
 		if (single == null && !pages.isEmpty() && page() instanceof FeatureListFeature list && list.headerSwitch() != null) {
 			Feature feature = list.headerSwitch();
 			for (Setting<?> setting : feature.settings()) {
-				if (setting.key().equals(RESET_KEY)) {
+				if (setting.key().equals(SheetRows.RESET_KEY)) {
 					return feature;
 				}
 			}
@@ -3031,7 +2879,7 @@ public class MacScreen extends Screen {
 	/** @return whether a setting of the page is on the open tab */
 	private boolean inOpenTab(Setting<?> setting) {
 		String section = page().sectionOf(setting);
-		return subTitle != null && section != null && subTitle.equals(tabOf(section));
+		return subTitle != null && section != null && subTitle.equals(SheetRows.tabOf(section));
 	}
 
 	private void countChanged() {
@@ -3100,14 +2948,6 @@ public class MacScreen extends Screen {
 		headerTitle = title;
 	}
 
-	/** Draws the introduction above the settings; it scrolls with them. */
-	private void drawIntro(Ui ui, List<String> lines, int y) {
-		int color = Ui.mix(ui.palette.text(), ui.palette.textSecondary(), 0.45f);
-		for (int i = 0; i < lines.size(); i++) {
-			ui.text(lines.get(i), contentLeft + 2, y + i * INTRO_LINE, color);
-		}
-	}
-
 	/** Draws the footer: how many settings differ from their defaults, and the button that resets them. */
 	private void drawFooter(Ui ui, int mouseX, int mouseY) {
 		Palette palette = ui.palette;
@@ -3139,7 +2979,7 @@ public class MacScreen extends Screen {
 	/** @return whether a group's title is drawn: not when it is empty, and not when it only repeats the name of the open tab */
 	private boolean showsTitle(Group group) {
 		// a title of spaces keeps a group apart from the others without a title over it
-		return !headingOf(group.title()).isBlank() && !(!subTitles.isEmpty() && group.title().equals(subTitle));
+		return !SheetRows.headingOf(group.title()).isBlank() && !(!subTitles.isEmpty() && group.title().equals(subTitle));
 	}
 
 	// a page that keeps everything in view as far as it can
@@ -3154,6 +2994,13 @@ public class MacScreen extends Screen {
 		return !searching() && page().compactRows();
 	}
 
+	/** Switches a module by its switch in a title bar or header. */
+	private void switchModule(Feature module) {
+		boolean now = module.toggle();
+		UiSounds.toggle(now);
+		onSettingChanged();
+	}
+
 	/** Lays out every row of the page. Controls keep the position they are given for drawing and hit testing. */
 	private void layout(Ui ui) {
 		layout(ui, groups, placedPool, placed);
@@ -3165,11 +3012,6 @@ public class MacScreen extends Screen {
 		applyGeometry();
 		// a settings window starts below its title bar, a page below its header; both below the tabs if there are any
 		int top = single != null && !showsSheet() ? windowY + TITLE_BAR + 10 : windowY + 66 + sheetTop() - (compactPage() ? COMPACT_HEADER : 0);
-		// with tabs, a settings window's introduction stands above them, once; without, it scrolls with the settings
-		introFixed = hasIntro() && !subTitles.isEmpty() && single != null;
-		int introWidth = contentRight - contentLeft - previewRoom() - 4;
-		List<String> fixedIntro = introFixed ? ui.wrap(page().descriptionText(), introWidth, INTRO_MAX_LINES) : List.of();
-		introAbove = fixedIntro.isEmpty() ? 0 : fixedIntro.size() * INTRO_LINE + 6;
 		contentTop = subTitles.isEmpty() ? top : tabsY() + TAB_HEIGHT + 10;
 		contentBottom = windowY + windowHeight - 8 - (hasFooter() ? FOOTER_HEIGHT : 0);
 		// a page with a live preview leaves its right side to it
@@ -3177,12 +3019,6 @@ public class MacScreen extends Screen {
 
 		int slide = Math.round((1f - Mth.clamp(pageAnimation, 0f, 1f)) * 16f);
 		int y = contentTop - (int) scroll + slide;
-		// a settings window opens with what the feature does, scrolling with the settings
-		introLines = introFixed ? fixedIntro : hasIntro() ? ui.wrap(page().descriptionText(), contentWidth - 4, INTRO_MAX_LINES) : List.of();
-		introY = introFixed ? top - 2 : y;
-		if (!introLines.isEmpty() && !introFixed) {
-			y += introLines.size() * INTRO_LINE + 10;
-		}
 		boolean compact = compactPage();
 		int rowPad = compact ? COMPACT_ROW_PAD : ROW_PAD;
 		// a tab that asks for it gets two columns where both are wide enough: the first half of its groups on the left, the rest on the right
@@ -3486,16 +3322,24 @@ public class MacScreen extends Screen {
 		}
 	}
 
-	/** Once per second, checks whether the page's content changed on its own; rebuilds the page when asked to. */
+	/**
+	 * Checks whether the page's rows changed: on the next frame after any setting changed, wherever it was changed (another window, the HUD editor,
+	 * a loaded config), else once per second; rebuilds the page when asked to.
+	 */
 	private void refreshContent() {
 		// the content can change on its own without a setting change (a song starts and the home page shows it): check once per second
 		long now = System.currentTimeMillis();
-		if (now - lastShownCheck > 1000L) {
+		boolean second = now - lastShownCheck > 1000L;
+		if (second) {
 			lastShownCheck = now;
 			if (single == null) {
 				refreshHere();
 			}
-			if (!searching() && !pageEntries().stream().map(Entry::setting).toList().equals(visibleSettings)) {
+		}
+		int changes = Setting.changes();
+		if ((second || changes != changesSeen) && !searching()) {
+			changesSeen = changes;
+			if (!pageEntries().stream().map(SheetRows.Entry::setting).toList().equals(visibleSettings)) {
 				rebuildRequested = true;
 			}
 		}
@@ -3568,9 +3412,6 @@ public class MacScreen extends Screen {
 		if (outgoing != null && outgoing.sheet != null && !sheet) {
 			drawOutgoingSheet(ui);
 		}
-		if (introFixed && !introLines.isEmpty()) {
-			drawIntro(ui, introLines, introY);
-		}
 		drawSubTabs(ui, mouseX, mouseY);
 
 		// the scrollable page, clipped at its edges
@@ -3591,8 +3432,6 @@ public class MacScreen extends Screen {
 		for (Placed p : placed) {
 			p.light(light);
 		}
-		// the introduction of the same page stays as it is
-		float introLight = outgoing != null && outgoing.shared ? 1f : light;
 		if (outgoing != null) {
 			drawOutgoing(ui, light, slide * light);
 		}
@@ -3600,11 +3439,6 @@ public class MacScreen extends Screen {
 		if (slide != 0f) {
 			graphics.pose().pushMatrix();
 			graphics.pose().translate(slide * (1f - light), 0f);
-		}
-		if (!introLines.isEmpty() && !introFixed) {
-			Ui.setAlpha(alphaBefore * introLight);
-			drawIntro(ui, introLines, introY);
-			Ui.setAlpha(alphaBefore);
 		}
 		for (Placed p : placed) {
 			drawGroup(ui, p, pointerX, pointerY);
@@ -3964,7 +3798,7 @@ public class MacScreen extends Screen {
 		boolean overHud = overHudItem(mouseX, mouseY);
 		hudItemHover = ui.approach(hudItemHover, overHud ? 1f : 0f, Ui.HOVER_RATE);
 		// a neutral tile in the theme's control colors, so it reads in the light theme too
-		drawSidebarItem(ui, hudY, hudItemHover, false, palette.trackOff(), "layout", palette.text(), "Edit HUD layout", null, -1f);
+		drawSidebarItem(ui, hudY, hudItemHover, false, palette.trackOff(), "layout", palette.text(), HUD_EDITOR, null, -1f);
 	}
 
 	/** Draws the small uppercase label over a group, where the group has one and is shown. */
@@ -4031,8 +3865,14 @@ public class MacScreen extends Screen {
 		int right = itemX + itemWidth - 6;
 		int trailing = drawCount(ui, sidebarCounts[index], right, middle, selected);
 		int textX = itemX + 7;
-		String name = ui.fit(page.nameText(), right - trailing - textX);
+		// a page still being tested: the tag after its name, where it fits beside the whole name
+		int room = right - trailing - textX;
+		boolean tagged = page.isWorkInProgress() && ui.width(page.nameText()) + WorkTag.room(ui) <= room;
+		String name = ui.fit(page.nameText(), room);
 		ui.textMiddle(name, textX, middle, selected ? 0xFFFFFFFF : Ui.mix(palette.text(), palette.textSecondary(), 0.25f));
+		if (tagged) {
+			WorkTag.drawAfter(ui, textX + ui.width(name), middle);
+		}
 	}
 
 	/**
@@ -4190,7 +4030,7 @@ public class MacScreen extends Screen {
 		} else if (!searching() && page instanceof FeatureListFeature list && list.isHere()) {
 			right = drawHereChip(ui, right);
 		}
-		right = drawHeaderButtons(ui, page, right, mouseX, mouseY);
+		right = drawHeaderButtons(ui, page, left, right, mouseX, mouseY);
 		// page titles in the bold face, as the largest step of the menu's text sizes
 		// a title that does not fit beside the header's buttons is set a step smaller before it is cut
 		float titleScale = titleScale(ui, headerTitle, right - left);
@@ -4330,7 +4170,7 @@ public class MacScreen extends Screen {
 
 	/** @return the live preview of the page chosen in the sidebar, also on its sub-pages, or null; the settings of a feature have none */
 	private PagePreview pagePreview() {
-		PagePreview preview = single == null && editor == null && !searching() ? listedPage().preview() : null;
+		PagePreview preview = single == null && editor == null && !searching() && !(subPage instanceof SettingsView view && view.isFullWidth()) ? listedPage().preview() : null;
 		return preview != null && (subTitles.isEmpty() || subTitle == null || preview.shownOn(subTitle)) ? preview : null;
 	}
 
@@ -4382,13 +4222,14 @@ public class MacScreen extends Screen {
 	// buttons in a page's header (Feature#headerButtons), drawn right to left from the right edge
 	private static final int HEADER_BUTTON_TOP = 17;
 	private static final int HEADER_BUTTON_HEIGHT = 22;
-	private static final int HEADER_BUTTON_PAD = 8;
 	/** Middle of the page title's letters, which header buttons and chips are centered on, and the gap between the title and its chip. */
 	private static final int TITLE_MIDDLE = 27;
 	private static final int TITLE_CHIP_GAP = 6;
 	/** Half the height of the chip after the title, for its tooltip. */
 	private static final int CHIP_HOVER_HALF = 7;
-	private static final int HEADER_BUTTON_GAP = 6;
+	/** The thin line between two header buttons: its height, and how much of the text's color it has. */
+	private static final int HEADER_DIVIDER_HEIGHT = 14;
+	private static final float HEADER_DIVIDER_OPACITY = 0.2f;
 	private static final int MAX_HEADER_BUTTONS = 4;
 	/** Where the header buttons were drawn, for clicks: their left edges and widths, and how many there are. */
 	private final int[] headerButtonX = new int[MAX_HEADER_BUTTONS];
@@ -4396,16 +4237,31 @@ public class MacScreen extends Screen {
 	private final float[] headerButtonHover = new float[MAX_HEADER_BUTTONS];
 	private int headerButtonCount;
 
-	/** Draws the page's header buttons, ending at the right edge; @return the room left for the title */
-	private int drawHeaderButtons(Ui ui, Feature page, int right, int mouseX, int mouseY) {
-		headerButtonCount = 0;
+	/**
+	 * Draws the page's header buttons, ending at the right edge. Where they would reach the title the ones with an icon show it alone, with their name as
+	 * the tooltip ({@link HeaderButtons}).
+	 *
+	 * @param left where the title starts
+	 * @return the room left for the title
+	 */
+	private int drawHeaderButtons(Ui ui, Feature page, int left, int right, int mouseX, int mouseY) {
 		List<Feature.HeaderButton> buttons = searching() ? List.of() : page.headerButtons();
+		headerButtonCount = Math.min(buttons.size(), MAX_HEADER_BUTTONS);
+		if (headerButtonCount == 0) {
+			return right;
+		}
+		int[] widths = headerButtonWidths(ui, page, buttons, right - left);
 		Palette palette = ui.palette;
 		int y = windowY + HEADER_BUTTON_TOP;
-		for (int i = Math.min(buttons.size(), MAX_HEADER_BUTTONS) - 1; i >= 0; i--) {
+		float textY = y + HEADER_BUTTON_HEIGHT / 2f - 4f;
+		for (int i = headerButtonCount - 1; i >= 0; i--) {
 			Feature.HeaderButton button = buttons.get(i);
-			float textWidth = ui.widthScaled(button.text(), TextScale.BODY);
-			int width = Math.round(textWidth) + 2 * HEADER_BUTTON_PAD;
+			int width = widths[i];
+			if (button.divided()) {
+				int line = right + HeaderButtons.GAP - HeaderButtons.DIVIDER_GAP - 1;
+				ui.fill(line, y + (HEADER_BUTTON_HEIGHT - HEADER_DIVIDER_HEIGHT) / 2, 1, HEADER_DIVIDER_HEIGHT, Ui.withOpacity(palette.text(), HEADER_DIVIDER_OPACITY));
+				right = line - HeaderButtons.DIVIDER_GAP;
+			}
 			int x = right - width;
 			boolean over = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + HEADER_BUTTON_HEIGHT;
 			float hover = headerButtonHover[i] = ui.approach(headerButtonHover[i], over ? 1f : 0f, Ui.HOVER_RATE);
@@ -4416,7 +4272,16 @@ public class MacScreen extends Screen {
 				// as in the mockup: transparent with a thin outline, a light fill on hover
 				ui.rounded(x, y, width, HEADER_BUTTON_HEIGHT, Radius.SM, Ui.withOpacity(palette.hover(), hover));
 				ui.ring(x, y, width, HEADER_BUTTON_HEIGHT, Radius.SM, 1, Ui.mix(Ui.withOpacity(palette.text(), 0.16f), ui.accent, 0.6f * hover));
-				ui.textAtScaled(button.text(), x + (width - textWidth) / 2f, y + HEADER_BUTTON_HEIGHT / 2f - 4f, TextScale.BODY, palette.text());
+				if (button.icon() == null) {
+					ui.textAtScaled(button.text(), x + (width - ui.widthScaled(button.text(), TextScale.BODY)) / 2f, textY, TextScale.BODY, palette.text());
+				} else {
+					ui.icon(button.icon(), x + HeaderButtons.PAD, y + (HEADER_BUTTON_HEIGHT - HeaderButtons.ICON) / 2, HeaderButtons.ICON, palette.text());
+					if (width > HeaderButtons.iconOnly()) {
+						ui.textAtScaled(button.text(), x + HeaderButtons.PAD + HeaderButtons.ICON + HeaderButtons.ICON_GAP, textY, TextScale.BODY, palette.text());
+					} else if (over) {
+						tooltip = button.text();
+					}
+				}
 			}
 			if (button.dot().getAsBoolean()) {
 				// a quiet mark that something waits behind the button (what is new after an update): a small dot at its top right corner
@@ -4424,10 +4289,42 @@ public class MacScreen extends Screen {
 			}
 			headerButtonX[i] = x;
 			headerButtonWidth[i] = width;
-			headerButtonCount = Math.max(headerButtonCount, i + 1);
-			right = x - HEADER_BUTTON_GAP;
+			right = x - HeaderButtons.GAP;
 		}
 		return right;
+	}
+
+	/** The header buttons' widths, worked out again only when the page, the room or the text's width changes. */
+	private int[] headerWidths = new int[0];
+	private Feature headerWidthsPage;
+	private int headerWidthsRoom;
+	private float headerWidthsText;
+
+	private int[] headerButtonWidths(Ui ui, Feature page, List<Feature.HeaderButton> buttons, int room) {
+		// the whole title and its chip stay: the buttons with an icon give way first
+		float title = ui.titleWidthScaled(headerTitle, TextScale.TITLE);
+		String chip = page.headerChip();
+		int free = room - Math.round(title) - (chip == null ? 0 : TITLE_CHIP_GAP + ui.chipWidth(chip)) - HeaderButtons.GAP;
+		float text = 0f;
+		for (int i = 0; i < headerButtonCount; i++) {
+			text += ui.widthScaled(buttons.get(i).text(), TextScale.BODY);
+			free -= buttons.get(i).divided() ? HeaderButtons.DIVIDER_ROOM : 0;
+		}
+		if (page == headerWidthsPage && free == headerWidthsRoom && text == headerWidthsText && headerWidths.length == headerButtonCount) {
+			return headerWidths;
+		}
+		float[] texts = new float[headerButtonCount];
+		boolean[] icons = new boolean[headerButtonCount];
+		for (int i = 0; i < headerButtonCount; i++) {
+			Feature.HeaderButton button = buttons.get(i);
+			texts[i] = ui.widthScaled(button.text(), TextScale.BODY);
+			icons[i] = button.icon() != null;
+		}
+		headerWidths = HeaderButtons.widths(texts, icons, free);
+		headerWidthsPage = page;
+		headerWidthsRoom = free;
+		headerWidthsText = text;
+		return headerWidths;
 	}
 
 	/** @return the header button under the mouse, or -1 */
@@ -4793,8 +4690,12 @@ public class MacScreen extends Screen {
 		if (closing) {
 			return true;
 		}
-		// the mouse's back and forward buttons go through the menu's history, as in a browser
 		int pressed = ScreenInput.button(event);
+		// a key field waiting for its key takes the middle button, Mouse 4, Mouse 5 and any further one first, wherever the mouse is
+		if (ComboRecorder.pressButton(pressed)) {
+			return true;
+		}
+		// otherwise the mouse's back and forward buttons go through the menu's history, as in a browser
 		if (owner == null && single == null && (pressed == ScreenInput.BACK || pressed == ScreenInput.FORWARD)) {
 			travel(pressed == ScreenInput.FORWARD);
 			return true;
@@ -4822,8 +4723,8 @@ public class MacScreen extends Screen {
 		double mouseY = inWindowY(rawY);
 		int button = ScreenInput.button(event);
 		// a key waiting for its new key takes any mouse button but the left one, wherever the mouse is
-		if (focused instanceof KeyControl key && key.listening() && button != 0) {
-			key.mouseClicked(mouseX, mouseY, button);
+		if (focused != null && focused.listensForKey() && button != 0) {
+			focused.mouseClicked(mouseX, mouseY, button);
 			focused = null;
 			return true;
 		}
@@ -4883,9 +4784,7 @@ public class MacScreen extends Screen {
 				return true;
 			}
 			if (overHeaderSwitch(mouseX, mouseY)) {
-				boolean now = page().toggle();
-				UiSounds.toggle(now);
-				onSettingChanged();
+				switchModule(page());
 				return true;
 			}
 			int headerButton = headerButtonAt(mouseX, mouseY);
@@ -4895,15 +4794,11 @@ public class MacScreen extends Screen {
 				return true;
 			}
 			if (overPageSwitch(mouseX, mouseY) && ownFeature() != null) {
-				boolean now = ownFeature().toggle();
-				UiSounds.toggle(now);
-				onSettingChanged();
+				switchModule(ownFeature());
 				return true;
 			}
 			if (overPageSwitch(mouseX, mouseY) && page() instanceof FeatureListFeature list && list.headerSwitch() != null) {
-				boolean now = list.headerSwitch().toggle();
-				UiSounds.toggle(now);
-				onSettingChanged();
+				switchModule(list.headerSwitch());
 				return true;
 			}
 			if (hasFooter() && footerReset().contains(mouseX, mouseY) && footerReset().mouseClicked(mouseX, mouseY, button)) {
@@ -5068,6 +4963,36 @@ public class MacScreen extends Screen {
 		return true;
 	}
 
+	/** Tab goes to the page's next row that works with the keyboard, or out of the last one. @return whether the page has one */
+	private boolean tabTo(boolean back) {
+		List<Row> stops = new ArrayList<>();
+		for (Group group : groups) {
+			for (Row row : group.rows()) {
+				if (row.control() != null && row.control().tabStop() && !row.setting().isDisabled()) {
+					stops.add(row);
+				}
+			}
+		}
+		if (stops.isEmpty()) {
+			return false;
+		}
+		int at = -1;
+		for (int i = 0; i < stops.size(); i++) {
+			at = stops.get(i).control() == focused ? i : at;
+		}
+		int next = at < 0 ? back ? stops.size() - 1 : 0 : back ? at - 1 : at + 1;
+		if (focused != null) {
+			focused.loseFocus();
+			focused = null;
+		}
+		if (next >= 0 && next < stops.size()) {
+			focused = stops.get(next).control();
+			focused.takeKeys();
+			pendingSetting = stops.get(next).setting();
+		}
+		return true;
+	}
+
 	/** @return whether a text field has keyboard focus */
 	private boolean typing() {
 		return focused != null || searchFocused;
@@ -5184,6 +5109,10 @@ public class MacScreen extends Screen {
 				return true;
 			}
 		}
+		if (event.key() == InputConstants.KEY_TAB && overlay == null && !searchFocused && (focused == null || focused.tabStop())
+			&& tabTo((ScreenInput.modifiers(event.modifiers()) & ScreenInput.SHIFT) != 0)) {
+			return true;
+		}
 		if (focused != null && focused.keyPressed(event.key(), ScreenInput.modifiers(event.modifiers()))) {
 			// a key that got its new key is done; Escape afterwards closes the window again
 			if (!focused.wantsKeyboard()) {
@@ -5297,6 +5226,8 @@ public class MacScreen extends Screen {
 		rememberTab();
 		Ui.setZoom(1f);
 		FeatureManager.save();
+		// a key field still waiting for its key stops with the menu: the next one opened gets its mouse buttons as always
+		ComboRecorder.stopAll();
 		// keys live in the game's options, saved once when the menu closes, as the game's controls screen does
 		KeySetting.saveIfChanged();
 	}

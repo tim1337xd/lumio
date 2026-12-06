@@ -126,7 +126,28 @@ final class SetupPreview {
 				ui.ring(slotX, barY + 4, SLOT, SLOT, Radius.XS, 1, ui.accent);
 			}
 		}
+
+		// the HUD in its own theme, a line of the info bar at the top: Plain is its text alone with a dark outline, any other a box behind it
+		boolean plain = ModFeatures.MENU.hudPanelStyle() == dev.tim1337.lumio.ui.PanelStyle.PLAIN;
+		int infoWidth = ui.width(INFO_LINE) + 2 * INFO_PAD;
+		int infoX = x + (width - infoWidth) / 2;
+		int infoMiddle = y + INFO_TOP + INFO_HEIGHT / 2;
+		if (!plain) {
+			ui.rounded(infoX, y + INFO_TOP, infoWidth, INFO_HEIGHT, Radius.SM, Ui.withOpacity(palette.window(), palette.glass() ? 0.55f : 0.9f));
+			ui.ring(infoX, y + INFO_TOP, infoWidth, INFO_HEIGHT, Radius.SM, 1, Ui.withOpacity(0xFFFFFFFF, 0.2f));
+		}
+		if (!plain || !dev.tim1337.lumio.render.PlainText.draw(ui.graphics, net.minecraft.client.Minecraft.getInstance().font,
+			net.minecraft.network.chat.Component.literal(INFO_LINE), infoX + INFO_PAD, infoMiddle - INFO_TEXT_HALF, 0xFFFFFFFF)) {
+			ui.textMiddle(INFO_LINE, infoX + INFO_PAD, infoMiddle, plain ? 0xFFFFFFFF : palette.text());
+		}
 	}
+
+	/** The info bar's line in the look preview: what it says, where it stands from the top, its height, padding and half its text's height. */
+	private static final String INFO_LINE = "12:30   144 FPS   20 TPS";
+	private static final int INFO_TOP = 6;
+	private static final int INFO_HEIGHT = 15;
+	private static final int INFO_PAD = 7;
+	private static final float INFO_TEXT_HALF = 4f;
 
 	/** The music's preview: the card in the main menu's left column, under its buttons, with the song that plays or placeholders. */
 	static void music(SetupKit kit, int x, int y, int width, int height, boolean on) {

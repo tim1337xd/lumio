@@ -19,38 +19,6 @@ public interface EditableHud {
 
 	void hudMove(int dx, int dy);
 
-	/** @return the bounds where the player placed the element, before the auto-fit moved it; the drawn bounds for an element it never moves */
-	default int[] hudNaturalBounds() {
-		return hudBounds();
-	}
-
-	/**
-	 * @return along which edge the auto-fit may move the element ({@link dev.tim1337.lumio.hud.HudFit#ALONG_Y} and the others), or 0 for an
-	 *         element that stays where it is and that the others make room for
-	 */
-	default int hudFitAxis() {
-		return 0;
-	}
-
-	/** Sets how far the auto-fit moves the element now, in GUI units; it is never saved. */
-	default void hudSetFitShift(float dx, float dy) {
-	}
-
-	/** @return how much the auto-fit shrinks the element now so it fits its share of the screen (1: not at all) */
-	default float hudAutoFit() {
-		return 1f;
-	}
-
-	/** @return whether the auto-fit moves the element now */
-	default boolean hudFitMoved() {
-		return false;
-	}
-
-	/** Makes the fitted place and size the element's own ("Fit to screen" in the editor). @return whether anything changed */
-	default boolean hudApplyFit() {
-		return false;
-	}
-
 	/** Shortens a move to what the element can do, for elements moved together, which keep their places to each other. */
 	default void hudLimitMove(int[] move) {
 	}
@@ -227,6 +195,9 @@ public interface EditableHud {
 	default void hudDragEnd() {
 	}
 
+	/** Puts the element back to its default place and leaves its size as it is. */
+	void hudResetPosition();
+
 	/** Resets the element to its default position and size. */
 	void hudReset();
 
@@ -287,15 +258,21 @@ public interface EditableHud {
 		return null;
 	}
 
-	/** @return the element's background (glass) switch, if its background can be turned off, shown in the editor card; otherwise null */
-	default BooleanSetting hudBackgroundSetting() {
+	/** @return whether the element's own Style is Plain, whatever the HUD theme; false for an element without a Style */
+	default boolean ownPlain() {
+		return false;
+	}
+
+	/** @return the element's style (Follow, Glass or Plain), shown in the editor card as its Plain switch; null for an element without one */
+	@SuppressWarnings("unchecked")
+	default EnumSetting<PanelStyle.Own> hudStyleSetting() {
 		Feature feature = hudFeature();
 		if (feature == null) {
 			return null;
 		}
 		for (Setting<?> setting : feature.settings()) {
-			if (setting.key().equals("background") && setting.isVisible() && setting instanceof BooleanSetting flag) {
-				return flag;
+			if (setting.key().equals("panel_style") && setting.isVisible() && setting instanceof EnumSetting<?> choice && choice.get() instanceof PanelStyle.Own) {
+				return (EnumSetting<PanelStyle.Own>) choice;
 			}
 		}
 		return null;

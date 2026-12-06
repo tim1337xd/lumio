@@ -75,7 +75,7 @@ public class BossBarHudFeature extends HudPanelFeature {
 		// the name and the percentage are all the text there is
 		font.visibleWhen(() -> showName.get() || showPercent.get());
 		// only the Panel look has a surface, and it does not use the panels' see-through
-		background.visibleWhen(() -> look.get() == Look.PANEL);
+		panelStyle.visibleWhen(() -> look.get() == Look.PANEL);
 		seeThrough.visibleWhen(() -> false);
 		glowRow.visibleWhen(() -> look.get() == Look.PANEL && hasBackground());
 		panelDepth.visibleWhen(() -> look.get() == Look.PANEL && hasBackground());
@@ -83,7 +83,20 @@ public class BossBarHudFeature extends HudPanelFeature {
 
 	/** @return whether the vanilla boss bars are hidden because they are drawn here */
 	public boolean replacesVanilla() {
-		return isEnabled();
+		return isEnabled() && !failed();
+	}
+
+	/** The longest boss bar name shown: the game's are a few dozen characters; a far longer one from a server is cut, so the panel keeps its size. */
+	static final int MOST_NAME = 256;
+
+	/** @return a bar's name as shown, cut to {@link #MOST_NAME} */
+	static String shownName(String name) {
+		return name.length() > MOST_NAME ? name.substring(0, MOST_NAME) : name;
+	}
+
+	/** @return a bar's fill as drawn: from 0 to 1, and 0 for a number that is none (the server sends it) */
+	static float shownProgress(float progress) {
+		return progress >= 0f ? Math.min(progress, 1f) : 0f;
 	}
 
 	private static int rgbOf(BossEvent.BossBarColor color) {
@@ -116,7 +129,7 @@ public class BossBarHudFeature extends HudPanelFeature {
 			if (list.size() >= Math.round(most.get())) {
 				break;
 			}
-			list.add(new Entry(event.getName().getString(), event.getProgress(), bossColor.get() ? rgbOf(event.getColor()) : accent.get() & 0xFFFFFF, false));
+			list.add(new Entry(shownName(event.getName().getString()), shownProgress(event.getProgress()), bossColor.get() ? rgbOf(event.getColor()) : accent.get() & 0xFFFFFF, false));
 		}
 		if (list.isEmpty() && (HudEditScreen.isOpen() || simulated())) {
 			list.add(new Entry("Boss", 0.62f, SystemColors.PURPLE_RGB, true));

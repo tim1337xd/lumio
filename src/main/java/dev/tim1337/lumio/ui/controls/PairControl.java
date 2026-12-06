@@ -11,10 +11,27 @@ public final class PairControl extends Control {
 
 	private final Control first;
 	private final Control second;
+	private boolean inColumn;
 
 	public PairControl(Control first, Control second) {
 		this.first = first;
 		this.second = second;
+	}
+
+	/** Makes the two take the page's one control width together ({@link dev.tim1337.lumio.ui.ControlWidths}), in line with the other rows' controls. */
+	public PairControl inColumn() {
+		inColumn = true;
+		return this;
+	}
+
+	@Override
+	public int standardNeed(Ui ui) {
+		return inColumn ? inlineWidth(ui, Integer.MAX_VALUE) : -1;
+	}
+
+	@Override
+	public boolean listensForKey() {
+		return first.listensForKey() || second.listensForKey();
 	}
 
 	@Override

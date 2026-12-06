@@ -7,7 +7,6 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -50,8 +49,8 @@ public final class MenuGameTextures extends SimplePreparableReloadListener<Nativ
 
 	private static final Identifier ID = Lumio.id("menu_world_game");
 	private static final Identifier BLOCKS_ID = Lumio.id("menu_world_blocks");
-	private static DynamicTexture texture;
-	private static DynamicTexture blocks;
+	private static PictureTexture texture;
+	private static PictureTexture blocks;
 	private static boolean warned;
 
 	private MenuGameTextures() {
@@ -159,9 +158,9 @@ public final class MenuGameTextures extends SimplePreparableReloadListener<Nativ
 	@Override
 	protected void apply(NativeImage[] sheets, ResourceManager resources, ProfilerFiller profiler) {
 		// new textures each time, as a resource pack can change the size of the tiles; registering them releases the last ones
-		texture = new DynamicTexture(() -> "Lumio menu world crops and particles", sheets[0]);
+		texture = new PictureTexture(() -> "Lumio menu world crops and particles", sheets[0]);
 		Minecraft.getInstance().getTextureManager().register(ID, texture);
-		blocks = new DynamicTexture(() -> "Lumio menu world blocks", sheets[1]);
+		blocks = new PictureTexture(() -> "Lumio menu world blocks", sheets[1]);
 		Minecraft.getInstance().getTextureManager().register(BLOCKS_ID, blocks);
 	}
 }

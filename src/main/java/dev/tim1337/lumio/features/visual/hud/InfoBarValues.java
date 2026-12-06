@@ -19,8 +19,8 @@ import java.time.LocalTime;
 /**
  * The values of the info bar segments: read a few times a second, with the text of a value built only when it changes, so the bar lays out text
  * only then. The measured numbers (frame rate, ping, server speed, memory and clicks per second) are read once per second, as the bar did
- * before its redesign, so they change calmly: the frame rate is the game's own count of the last second and changes only by a few percent at
- * least, the server speed and the ping are averaged. The frame rate line gets one point per second from the same value.
+ * before its redesign, so they change calmly: the frame rate is the game's own count of the last second as it is shown everywhere ({@link FpsReading}),
+ * the server speed and the ping are averaged. The frame rate line gets one point per second, as it was measured.
  */
 final class InfoBarValues {
 	/** Value states: fine, a warning, and bad (red, or orange for the server speed). */
@@ -32,9 +32,6 @@ final class InfoBarValues {
 	private static final long SAMPLE_NANOS = 250_000_000L;
 	/** The measured numbers are read once per second. */
 	private static final long METER_NANOS = 1_000_000_000L;
-	/** The shown frame rate changes only by at least this much, or this share of it, so it does not flicker between close values. */
-	private static final int FPS_LEAST_CHANGE = 3;
-	private static final int FPS_CHANGE_SHARE = 20;
 	/** The line of the frame rate covers ten seconds, one point per second. */
 	static final int HISTORY = 10;
 	static final float HISTORY_STEP_SECONDS = 1f;
@@ -48,7 +45,7 @@ final class InfoBarValues {
 	private static final int TICKS_PER_DAY = 24000;
 	private static final int MINUTES_PER_DAY = 1440;
 	private static final int MORNING_TICKS = 6000;
-	private static final String[] FACINGS = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
+	static final String[] FACINGS = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
 
 	private final InfoBarFeature bar;
 	/** Per segment: its value text, the small label after it, its state, and whether it has a value right now. */
@@ -58,6 +55,8 @@ final class InfoBarValues {
 	final boolean[] available = new boolean[InfoBarSegment.MOST];
 	/** Counts changes of any text, so the bar measures its texts again only then. */
 	int textVersion;
+	/** The world the values were read in, by its identity: another one has other coordinates and coins. */
+	int world;
 
 	/** The frame rate line: the last values, oldest first from {@link #historyStart}, and when the last point was added. */
 	final float[] history = new float[HISTORY];
@@ -68,6 +67,7 @@ final class InfoBarValues {
 	private long lastMeter;
 
 	private int shownFps = -1;
+	private int measuredFps = -1;
 	private int shownPing = Integer.MIN_VALUE;
 	private int shownTps = Integer.MIN_VALUE;
 	private int shownMinute = -1;
@@ -135,7 +135,8 @@ final class InfoBarValues {
 		long now = System.nanoTime();
 		if (now - lastMeter >= METER_NANOS || lastMeter == 0L) {
 			lastMeter = now;
-			readFps(client, now);
+			measuredFps = client.getFps();
+			addPoint(measuredFps, now);
 			readPing(client, preview);
 			readTps(preview);
 			readMemory();
@@ -145,6 +146,8 @@ final class InfoBarValues {
 			return;
 		}
 		lastSample = now;
+		world = System.identityHashCode(client.level);
+		readFps();
 		readClock(client);
 		readArea(client, preview);
 		readSong(now);
@@ -152,7 +155,7 @@ final class InfoBarValues {
 		readAddons();
 	}
 
-	/** Adds the frame rate shown now as the newest point of the line. */
+	/** Adds the frame rate measured now as the newest point of the line. */
 	private void addPoint(int fps, long now) {
 		historyAt = now;
 		if (historyCount < HISTORY) {
@@ -200,22 +203,20 @@ final class InfoBarValues {
 		available[InfoBarSegment.CLOCK.ordinal()] = true;
 	}
 
-	/** The game's own frame count of the last second; the shown value changes only when it moved by a few frames or percent. */
-	private void readFps(Minecraft client, long now) {
-		int fps = client.getFps();
-		if (shownFps < 0 || Math.abs(fps - shownFps) >= Math.max(FPS_LEAST_CHANGE, shownFps / FPS_CHANGE_SHARE)) {
+	/** The frame rate as it is shown everywhere. */
+	private void readFps() {
+		int fps = FpsReading.now();
+		if (fps != shownFps) {
 			shownFps = fps;
 			set(InfoBarSegment.FPS, Integer.toString(fps), FINE);
 		}
-		int state = shownFps < bar.fpsRed() ? BAD : shownFps < bar.fpsYellow() ? WARN : FINE;
-		addPoint(shownFps, now);
-		level[InfoBarSegment.FPS.ordinal()] = state;
+		level[InfoBarSegment.FPS.ordinal()] = shownFps < bar.fpsRed() ? BAD : shownFps < bar.fpsYellow() ? WARN : FINE;
 		available[InfoBarSegment.FPS.ordinal()] = true;
 	}
 
-	/** @return the frame rate shown now, for the line */
+	/** @return the frame rate measured last, for the line */
 	float fpsNow() {
-		return Math.max(0, shownFps);
+		return Math.max(0, measuredFps);
 	}
 
 	/** Sends the game's ping request when one is due: only on a server and while the ping is shown in the bar. */

@@ -120,17 +120,9 @@ final class AddonFeatureAdapter extends Feature {
 		}
 		if (description != null) {
 			own.setDescription(description);
+			own.searchByDescription(description);
 		}
 		add.accept(own);
-	}
-
-	/** @return the main mod's place of a key */
-	static KeySetting.Where whereOf(KeyPlace place) {
-		return switch (place) {
-			case SCREENS -> KeySetting.Where.SCREENS;
-			case TYPING -> KeySetting.Where.TYPING;
-			case WORLD -> KeySetting.Where.WORLD;
-		};
 	}
 
 	/** The add-on's side calls the feature through this. */
@@ -167,7 +159,7 @@ final class AddonFeatureAdapter extends Feature {
 
 		@Override
 		public void addKey(KeyMapping mapping, KeyPlace place) {
-			AddonFeatureAdapter.this.addKey(mapping, whereOf(place));
+			AddonFeatureAdapter.this.addKey(mapping, KeySetting.whereOf(place));
 		}
 
 		@Override

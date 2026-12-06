@@ -20,6 +20,11 @@ public final class HudEditor {
 		return Backend.get().hudEditorOpen();
 	}
 
+	/** Opens the HUD editor, as the menu's HUD item does (a "Place on screen" button of a feature with panels). */
+	public static void open() {
+		Backend.get().openHudEditor();
+	}
+
 	/**
 	 * Draws something above the editor's own marks (the selection outline, the handles) this frame, in GUI pixels, such as a panel's tooltip: a
 	 * panel is drawn under them, so what has to stay readable over it goes here. Only while the editor is open; call it while drawing the panel.
@@ -33,7 +38,7 @@ public final class HudEditor {
 		return Backend.get().gridSnap();
 	}
 
-	/** Draws the editor's grid over a screen, faintly, as the editor shows it while an element is dragged: one dot per grid position. */
+	/** Draws the editor's grid over a screen, faintly, as the editor shows it while an element is dragged: one dot per grid position, faded by {@code Draw.setAlpha} like everything else (fade it in and out around a drag). */
 	public static void drawGrid(dev.tim1337.lumio.api.draw.Canvas canvas, int screenWidth, int screenHeight) {
 		Backend.get().drawHudGrid(canvas, screenWidth, screenHeight);
 	}

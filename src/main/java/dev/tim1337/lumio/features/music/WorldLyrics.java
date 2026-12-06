@@ -54,11 +54,7 @@ final class WorldLyrics {
 	private static final float FILM_IN_SECONDS = 0.22f;
 	/** The chorus glows this much more. */
 	private static final float CHORUS_GLOW = 1.3f;
-	/** A line sung again brightens once, softly, and its glow more. */
-	private static final float REPEAT_PULSE_SECONDS = 0.45f;
-	private static final float REPEAT_GLOW = 0.8f;
-	private static final float REPEAT_LIGHT = 0.25f;
-	private static final float GLOW_ALPHA = 0.75f;
+	private static final float GLOW_ALPHA = 0.95f;
 	/** How much softer adlibs glow; their size, gap and place come from {@link AdlibLayout}. */
 	private static final float ADLIB_GLOW = 0.5f;
 	/** The most adlibs of a line planned, and the least width they may wrap in, in text units. */
@@ -102,10 +98,6 @@ final class WorldLyrics {
 	private static final float OUT_SECONDS = 0.6f;
 	/** How long a Cut-out line takes to dim once the next line starts, in seconds. */
 	private static final float PREVIOUS_SECONDS = 0.35f;
-	/** How long the earlier copy of a line sung again right away takes to go as the new one comes, in milliseconds. */
-	private static final long REPLACE_MS = 260L;
-	/** How many rows after a row its place can be taken: the rows of the line right after it. */
-	private static final int TAKEN_REACH = 16;
 	/** Below this nothing is seen. */
 	private static final float VISIBLE_ALPHA = 0.004f;
 	/** The places an adlib tries: the one planned, two further below, and one on each side. */
@@ -136,7 +128,6 @@ final class WorldLyrics {
 	 * A line followed by a long instrumental part (or the last of the song) stays this long after its last word; in the cinematic camera every line
 	 * stays this long after its last word, also when the next one has started.
 	 */
-	private static final long LONG_GAP_MS = 6000L;
 	private static final long HOLD_BEFORE_GAP_MS = 3000L;
 	private static final long FILM_HOLD_MS = 2000L;
 	/** In the cinematic camera the lyrics are this much smaller than the shot's room for them; the new line keeps clear of an older one. */
@@ -255,12 +246,17 @@ final class WorldLyrics {
 		float sung;
 		float lit;
 		float age;
-		/** The soft brightening of a line sung again, from 1 down to 0. */
-		float repeatPulse;
+		/** How long ago the line was sung again where it stands, in seconds; far past for one sung once. */
+		float sinceAgain = Float.MAX_VALUE;
+		/** A Cut-out line sung again: the occurrence its words are sung by now, and the one before; null for the line itself. */
+		LyricLine sungLine;
+		LyricLine sungBefore;
 			/** In the cinematic camera: how far the line stands from the shot's spot, in text units, fixed when it starts so no line ever moves. */
 		float rise;
 		/** The sung glyphs of its rows, its own, since lines are submitted now and drawn later in the frame. */
 		final float[] rowsSung = new float[LyricSprites.MAX_ROWS];
+		/** Where the glow of its sung word is, and those still going (Classic, Glow "Sung word"). */
+		final LyricGlow.Follow glowFollow = new LyricGlow.Follow();
 		/**
 		 * Where its adlibs stand, by their order among the line's adlibs: their middles from the line's middle, their sizes and the widths their
 		 * rows break at, in text units; planned once, when its first adlib shows, so no adlib ever moves.
@@ -284,6 +280,7 @@ final class WorldLyrics {
 		String boxText;
 		/** The line it shows, kept from its start: the lines of the song can be put together anew while it still stands. */
 		LyricLine cutLine;
+		long cutEnd;
 		/** Whether it is a Cut-out column that was placed (and stood upright, see {@link #standColumn}); false for every other line. */
 		boolean placedColumn;
 		/** The preset it started in, which it keeps for its life. */
@@ -354,6 +351,10 @@ final class WorldLyrics {
 			boxText = null;
 			wordsShare = 1f;
 			cutLine = null;
+			sungLine = null;
+			sungBefore = null;
+			sinceAgain = Float.MAX_VALUE;
+			glowFollow.clear();
 			placedColumn = false;
 			shownFor = 0f;
 			planned = false;
@@ -445,6 +446,7 @@ final class WorldLyrics {
 	WorldLyrics(MusicFeature music, LyricMotion motion) {
 		this.music = music;
 		this.cutout = new CutoutLyrics(music);
+		this.measurer = cutout::measure;
 		this.motion = motion;
 		motion.fitsWhole = this::fitsWhole;
 		motion.fitWidth = () -> wholeWidth(Minecraft.getInstance());
@@ -479,7 +481,9 @@ final class WorldLyrics {
 			alone.clear();
 			openSky.reset();
 			songClock.reset();
-			stackNow = null;
+			rowStack.end();
+			// switched on again, the Auto flow starts as in a fresh game, not from where the player was before
+			pace.forget();
 			return;
 		}
 		motion.update();
@@ -495,7 +499,7 @@ final class WorldLyrics {
 				DebugHooks.log(DebugCategory.MUSIC, "World lyrics: the song clock was cut (a seek) at {} ms", Math.round(playerMs));
 			}
 			clockCut = true;
-			stackNow = null;
+			rowStack.end();
 			// what stands of the old place in the song goes together; the new place starts clean
 			if (anyOn()) {
 				songBreak.start();
@@ -549,7 +553,7 @@ final class WorldLyrics {
 		// a line is new by its index and start, so the same text sung again is a line of its own
 		if (line != null && !awaitsLook && !line.text().isBlank() && (motion.lines != spawnedIn || motion.current != spawnedIndex || line.timeMs() != spawnedStart)) {
 			startMissed(client, camera.yRot(), camera.xRot(), size, filmed);
-			if (!repeatsCurrent(line, motion.current, filmed) && (filmed || !keepPlace(line, motion.current))) {
+			if (!singAgain(client, line, motion.current, camera.yRot(), camera.xRot(), filmed) && (filmed || !keepPlace(line, motion.current))) {
 				spawn(client, line, motion.current, camera.yRot(), camera.xRot(), size, filmed);
 			}
 		}
@@ -629,13 +633,17 @@ final class WorldLyrics {
 
 	/** @return how far the view reaches in a direction (unit length) up to a distance, before a block, from the eye */
 	private double reach(double dx, double dy, double dz, double distance) {
+		return reach(dx, dy, dz, distance, net.minecraft.world.level.ClipContext.Fluid.NONE);
+	}
+
+	private double reach(double dx, double dy, double dz, double distance, net.minecraft.world.level.ClipContext.Fluid fluids) {
 		Minecraft client = Minecraft.getInstance();
 		if (client.level == null || client.player == null) {
 			return distance;
 		}
 		Vec3 end = eye.add(dx * distance, dy * distance, dz * distance);
-		var hit = client.level.clip(new net.minecraft.world.level.ClipContext(eye, end, net.minecraft.world.level.ClipContext.Block.VISUAL,
-			net.minecraft.world.level.ClipContext.Fluid.NONE, client.player));
+		var hit = client.level.clip(new net.minecraft.world.level.ClipContext(eye, end, net.minecraft.world.level.ClipContext.Block.VISUAL, fluids,
+			client.player));
 		return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS ? distance : hit.getLocation().distanceTo(eye);
 	}
 
@@ -708,27 +716,55 @@ final class WorldLyrics {
 	float smallestScale = 1f;
 
 	/**
-	 * The same line sung again right after it (a chorus line several times in a row): the line on show stays where it is, as the line sung now, and only
-	 * pulses once and starts its fill again. A cut of the film has cleared it, so there it starts at the new place.
+	 * The same line sung again while it still stands (a chorus line several times in a row, also with others between): it stays where it is, as the line sung
+	 * now, and only its being sung starts again, with the times of the new occurrence ({@link LyricReplay}). A cut of the film has cleared it, so there it
+	 * starts at the new place; so it does where a line may not stand now ({@link #mayGoOn}).
 	 *
-	 * @return whether the line on show is the one sung again
+	 * @return whether a line standing is the one sung again
 	 */
-	private boolean repeatsCurrent(LyricLine line, int index, boolean filmed) {
-		// a Cut-out column does not keep the line: the line sung again comes in its place, its words with the singing (see rowRepeat)
-		if (current == null || !current.on() || current.leaving || current.column != null || filmed && current.shot != ModFeatures.CINEMATIC.shotNumber()
-			|| !LyricChorus.repeats(current.text, current.endMs, line.text(), line.timeMs())) {
+	private boolean singAgain(Minecraft client, LyricLine line, int index, float viewYaw, float viewPitch, boolean filmed) {
+		Shown again = null;
+		boolean column = cutoutChosen();
+		if (column) {
+			measureRows();
+			if (clockCut || current == null || !rowStack.goesOn(current.stack, index)) {
+				return false;
+			}
+			rowStack.ahead(index);
+		}
+		int copy = column ? rowStack.inPlace(index) : -1;
+		for (Shown shown : lines) {
+			boolean same = shown.on() && !shown.leaving && !shown.pushed && (column ? shown.column != null && shown.index == copy && shown.stack == current.stack
+				: shown.column == null && shown.boxText == null && LyricChorus.sameWords(shown.text, line.text()));
+			again = same && (again == null || shown.startMs > again.startMs) ? shown : again;
+		}
+		if (again == null || !(filmed ? again.shot == ModFeatures.CINEMATIC.shotNumber() && (!column || columnSeen(again, viewYaw, viewPitch, true))
+			: CutoutPlace.joins(whereInView(again, viewYaw, viewPitch)) && mayGoOn(client, again, viewYaw, viewPitch))) {
 			return false;
 		}
+		if (current != null && current != again) {
+			current.older = true;
+			current.olderFor = 0f;
+			current.sung = Float.MAX_VALUE;
+			current.lit = 1f;
+		}
+		current = again;
 		spawnedIn = motion.lines;
 		spawnedIndex = index;
 		spawnedStart = line.timeMs();
-		current.index = index;
-		current.startMs = line.timeMs();
-		current.endMs = index < motion.lines.size() ? LyricTimes.lineEnd(motion.lines, index) : line.timeMs();
-		current.beforeGap = beforeLongGap(motion.lines, index, current.endMs);
-		current.sung = 0f;
-		current.lit = 0f;
-		current.repeatPulse = 1f;
+		again.index = index;
+		again.startMs = line.timeMs();
+		again.endMs = index < motion.lines.size() ? LyricTimes.lineEnd(motion.lines, index) : line.timeMs();
+		again.lengthMs = again.endMs == Long.MAX_VALUE ? Long.MAX_VALUE : Math.max(0L, again.endMs - again.startMs);
+		again.beforeGap = LyricTimes.beforeLongGap(motion.lines, index, again.endMs);
+		again.older = false;
+		again.olderFor = 0f;
+		again.sungBefore = again.sungLine;
+		again.sungLine = column ? line : null;
+		again.sung = 0f;
+		again.lit = 0f;
+		again.sinceAgain = 0f;
+		started.set(index);
 		repeats++;
 		return true;
 	}
@@ -737,12 +773,13 @@ final class WorldLyrics {
 	 * A line that is showing never moves. The song's clock can step back a little (a player reports its time late), and lyrics can come again as a new list
 	 * or with their times adjusted: that made the line before a new one "new" again, so it got a new place, and the next line then took the one it left.
 	 * When the line asked for is already standing, it stays where it is and is the sung line again.
+	 * The same words at another place of the same lyrics are no such line: they are sung again ({@link #singAgain}).
 	 *
 	 * @return whether the line was standing
 	 */
 	private boolean keepPlace(LyricLine line, int index) {
 		for (Shown shown : lines) {
-			if (!shown.on() || shown.pushed || shown.leaving || !LyricTimes.sameLine(shown.text, shown.startMs, line.text(), line.timeMs())) {
+			if (!shown.on() || shown.pushed || shown.leaving || motion.lines == spawnedIn && shown.index != index || !LyricTimes.sameLine(shown.text, shown.startMs, line.text(), line.timeMs())) {
 				continue;
 			}
 			spawnedIn = motion.lines;
@@ -845,7 +882,7 @@ final class WorldLyrics {
 			adlibHomeFor[i] = null;
 			adlibHome[i] = null;
 		}
-		stackNow = null;
+		rowStack.end();
 		clockCut = true;
 		if (DebugHooks.ACTIVE) {
 			DebugHooks.log(DebugCategory.MUSIC, "World lyrics: a clean break, nothing of the old lyrics is left");
@@ -861,7 +898,16 @@ final class WorldLyrics {
 	/** Lines sung again that stayed, for the test log. */
 	int repeats;
 
+	/** Whether the line sung now found no spot in the world: it then shows where the song shows on the screen, until a line has a spot again. */
+	private boolean onScreen;
+
+	/** @return whether the lyrics on the screen stand in for those in the world ({@link MusicFeature#lyricsOnScreen}) */
+	boolean onScreen() {
+		return onScreen;
+	}
+
 	private void clearLines() {
+		onScreen = false;
 		for (Shown shown : lines) {
 			shown.clear();
 		}
@@ -924,6 +970,7 @@ final class WorldLyrics {
 			current.leaving |= LyricBreaks.MARK.equals(current.text);
 		}
 		if (cutoutChosen() && LyricBreaks.is(line)) {
+			onScreen = false;
 			// an instrumental break shows nothing: what stands goes, and the next line comes in as it starts
 			for (Shown shown : lines) {
 				if (shown.on()) {
@@ -939,7 +986,8 @@ final class WorldLyrics {
 		fresh.index = index;
 		fresh.startMs = line.timeMs();
 		fresh.endMs = index < all.size() ? LyricTimes.lineEnd(all, index) : line.timeMs();
-		fresh.beforeGap = beforeLongGap(all, index, fresh.endMs);
+		fresh.beforeGap = LyricTimes.beforeLongGap(all, index, fresh.endMs);
+		fresh.cutEnd = fresh.endMs;
 		fresh.text = line.text();
 		fresh.lengthMs = fresh.endMs == Long.MAX_VALUE ? Long.MAX_VALUE : Math.max(0L, fresh.endMs - fresh.startMs);
 		fresh.fadeIn = WorldLyricPace.fadeSeconds(music.worldFade.get(), fresh.lengthMs, FADE_SECONDS);
@@ -956,6 +1004,7 @@ final class WorldLyrics {
 		}
 		current = fresh;
 		if (filmed) {
+			onScreen = false;
 			placingAfterCut = placeAfterCut;
 			if (music.worldPreset.get() == WorldLyricPreset.CUTOUT) {
 				// a Cut-out column in the film: it goes on in the shot's spot while the shot lasts, or is placed in the shot as a box of its size
@@ -986,6 +1035,7 @@ final class WorldLyrics {
 			if (fresh.on()) {
 				makeWay(fresh);
 			}
+			onScreen = !fresh.on();
 		}
 		// the dots of a break have their own way: no word stack there
 		fresh.preset = fresh.boxText == null && music.worldPreset.get() == WorldLyricPreset.CUTOUT ? WorldLyricPreset.CLASSIC : music.worldPreset.get();
@@ -1025,43 +1075,15 @@ final class WorldLyrics {
 	/** An older line of a column dims to this, over this time. */
 	private static final float COLUMN_OLDER = 0.62f;
 	private static final float COLUMN_DIM_SECONDS = 0.3f;
-	/** The player moves when the eye goes this far between two frames, in blocks. */
-	private static final double MOVED_BLOCKS = 0.03;
-	/** The room under the last row of a sung line, in text units: the lines of a page stand a little apart. */
-	private static final float LINE_SPACE = 12f;
-
 	private final CutoutFlow flow = new CutoutFlow();
 	private final CutoutScroll[] stacks = {new CutoutScroll(), new CutoutScroll()};
 	private final WorldLyricOpenSky openSky = new WorldLyricOpenSky();
-	private double lastX = Double.NaN;
-	private double lastY;
-	private double lastZ;
-	/**
-	 * The rows of the song's Cut-out column (each a big word with the small words sung before it), measured ahead for these lyrics and this look:
-	 * per line its first row, per row its height (with the room under a line's last row), its measured height, when it starts and its line;
-	 * then its top in the column's stack, which pages and scrolling both move.
-	 */
-	private List<LyricLine> planOf;
-	private int[] firstRow = new int[0];
-	private int rows;
-	private float[] rowHeight = new float[0];
-	private float[] rowFit = new float[0];
-	private long[] rowStart = new long[0];
-	private int[] rowLine = new int[0];
-	/** Per row: the row of the line before it that it takes the place of, where its line is that line sung again right after (the same words,
-	 * the same rows), else -1. Such a row stands where the earlier one stood and takes no room of its own; the earlier one goes as it comes. */
-	private int[] rowRepeat = new int[0];
-	private float[] stackTop = new float[0];
-	/** The room of the column last started, for a stack whose lines have all gone. */
-	private float plannedRoom = -1f;
-	/** The scrolling stack being built: the last line it has its rows for, whether it ends there (a long pause), and where its next row goes. */
-	private CutoutScroll stackNow;
-	private int stackedTo = -1;
-	private boolean stackClosed;
-	private float stackBottom;
-	private int stackFrom;
-	/** Whether the stack moves once per sung line, as far as it needs (the Pages flow), or row by row (Scroll). */
-	private boolean stackByLine;
+	/** Where the player was and how fast they go (forgotten in another world and when the lyrics are switched off). */
+	private final PlayerPace pace = new PlayerPace();
+	/** The rows of the song and the stack the column that stands now is made of. */
+	private final CutoutColumn rowStack = new CutoutColumn();
+	/** How a line is measured for it; one, kept. */
+	private final CutoutColumn.Measurer measurer;
 	/** The smooth clock a column moves and its words come by (see {@link SongClock}), and whether it was cut (a seek) since the last line placed. */
 	private final SongClock songClock = new SongClock();
 	private double scrollAt;
@@ -1096,9 +1118,9 @@ final class WorldLyrics {
 			}
 		}
 		boolean seen = before != null && columnSeen(before, viewYaw, viewPitch, filmed);
-		// a column in view is never placed anew because the view changed: only when the Placement chosen no longer takes its kind of spot
+		// a column in view is placed anew only where a line may not stand now: see mayGoOn
 		boolean covered = false;
-		if (seen && !filmed && !LyricSpots.allowed(mode(), before.kind)) {
+		if (seen && !filmed && !mayGoOn(client, before, viewYaw, viewPitch)) {
 			covered = true;
 			seen = false;
 		}
@@ -1107,10 +1129,14 @@ final class WorldLyrics {
 		boolean cut = clockCut;
 		clockCut = false;
 		if (seen && before.column == mode && first >= 0) {
-			if (!cut && before.stack == stackNow && !closedBefore(fresh.index)) {
+			boolean goesOn = !cut && rowStack.goesOn(before.stack, fresh.index);
+			if (goesOn) {
+				rowStack.ahead(fresh.index);
+			}
+			// a line that has the place of its earlier copy but could not be sung there again (see singAgain) starts a stack of its own
+			if (goesOn && rowStack.inPlace(fresh.index) < 0) {
 				copyPlace(before, fresh);
 				fresh.fromRow = first;
-				stackAhead(fresh.index);
 				fresh.part = part(fresh);
 				return true;
 			}
@@ -1133,9 +1159,28 @@ final class WorldLyrics {
 		return true;
 	}
 
-	/** @return whether the scrolling stack ended before this line (at a long pause) */
-	private boolean closedBefore(int index) {
-		return stackClosed && index > stackedTo;
+	/**
+	 * @return whether the next line may join a column in view: not where the Placement chosen no longer takes its kind of spot (with Sky, a column that
+	 *         stands elsewhere for want of sky goes on until there is sky again), not in the sky while the player does not look up into it, and while terrain
+	 *         hides the lyrics only where all of it is seen at this moment
+	 */
+	private boolean mayGoOn(Minecraft client, Shown column, float viewYaw, float viewPitch) {
+		boolean sky = column.kind == LyricSpots.Kind.SKY;
+		if (sky && !LyricSpots.looksUp(0.0, horizon(viewPitch))) {
+			return false;
+		}
+		if (!music.worldThroughBlocks.get() && (outsideShare(column, viewYaw, viewPitch) > 0.0 || hiddenShare(column) > 0.0)) {
+			return false;
+		}
+		if (LyricSpots.allowed(mode(), column.kind)) {
+			return true;
+		}
+		return mode() == LyricSpots.Mode.SKY && !(LyricSpots.looksUp(0.0, horizon(viewPitch)) && askForCutout(client, column, viewYaw, viewPitch) && LyricSpots.chooseSky(ask, chosen));
+	}
+
+	/** @return where the horizon lies up the picture of a view with this pitch, in half screen heights from the crosshair */
+	private double horizon(float viewPitch) {
+		return Math.tan(Math.toRadians(Math.clamp(viewPitch, -89f, 89f))) / Math.tan(Math.toRadians(halfFovY));
 	}
 
 	/** @return whether a column is still in view, at least a part of it (or, in the film, in the same shot and well inside the picture) */
@@ -1183,196 +1228,31 @@ final class WorldLyrics {
 				shown.clear();
 			}
 		}
-		free.clear();
-		stackNow = free;
-		kept.clear();
-		stackByLine = mode == CutoutFlow.Mode.PAGES;
-		plannedRoom = room;
 		fresh.stack = free;
-		stackedTo = fresh.index - 1;
-		stackClosed = false;
-		stackBottom = 0f;
-		stackFrom = fromRow;
-		stackAhead(fresh.index);
+		rowStack.start(free, fresh.index, fromRow, room, mode == CutoutFlow.Mode.PAGES);
 		fresh.part = part(fresh);
-	}
-
-	/** The tops of the latest lines of the scrolling stack, which bound how many sung lines it keeps. */
-	private final CutoutScroll.Kept kept = new CutoutScroll.Kept();
-
-	/** A stack knows the rows of this many lines ahead, so its motion never changes once it is under way. */
-	private static final int STACK_AHEAD = 3;
-
-	/** Gives the rows of the lines after this one their places in the scrolling stack, up to a long pause or the end of the song. */
-	private void stackAhead(int index) {
-		if (stackNow == null || planOf == null) {
-			return;
-		}
-		float room = roomOf(stackNow);
-		int ends = Math.min(firstRow.length - 1, index + STACK_AHEAD);
-		while (!stackClosed && stackedTo < ends) {
-			int line = ++stackedTo;
-			int first = firstRow[line];
-			if (first < 0) {
-				continue;
-			}
-			int from = Math.max(first, stackFrom);
-			float lineTop = stackBottom;
-			int end = from;
-			while (end + 1 < rows && rowLine[end + 1] == line) {
-				end++;
-			}
-			// a line sung again right away stands where it stood only while that is still in the room (CutoutRowStack)
-			stackBottom = CutoutRowStack.placeLine(stackTop, rowHeight, rowFit, rowRepeat, from, end, stackBottom, room);
-			int last = -1;
-			for (int r = from; r <= end; r++) {
-				last = rowRepeat[r] >= 0 ? last : r;
-			}
-			if (last >= 0) {
-				// scrolling keeps a few sung lines above the one being sung, however tall its room: the older ones leave over the top
-				float least = stackByLine ? Float.NEGATIVE_INFINITY : kept.add(stackTop[from]);
-				boolean byRow = !stackByLine || stackTop[last] + rowFit[last] - lineTop > room;
-				// pages move once per line, as far as it needs; scrolling, and a line taller than the room, row by row
-				for (int r = from; byRow && r <= last; r++) {
-					if (rowRepeat[r] >= 0) {
-						continue;
-					}
-					if (stackByLine) {
-						stackNow.addStep(rowStart[r], CutoutScroll.pagePlace(stackTop[r] + rowFit[r], room));
-					} else {
-						stackNow.addPlace(rowStart[r], Math.max(stackTop[r] + rowFit[r] - room, least));
-					}
-				}
-				if (!byRow) {
-					stackNow.addStep(rowStart[from], CutoutScroll.pagePlace(stackTop[last] + rowFit[last], room));
-				}
-			}
-			if (beforeLongGap(planOf, line, LyricTimes.lineEnd(planOf, line))) {
-				// the column ends at the pause: no line after it is in this stack
-				stackClosed = true;
-			}
-		}
-	}
-
-	/** @return the room of the column that moves by a stack */
-	private float roomOf(CutoutScroll stack) {
-		for (Shown shown : lines) {
-			if (shown.on() && shown.stack == stack) {
-				return shown.room;
-			}
-		}
-		return plannedRoom;
 	}
 
 	/** @return the first row of a line, or -1 */
 	private int firstRow(int index) {
 		measureRows();
-		return index >= 0 && index < firstRow.length ? firstRow[index] : -1;
+		return rowStack.firstRow(index);
 	}
 
 	/** @return the row of a line being sung at a time: the last that has started, or its first */
 	private int rowAt(int index, long at) {
-		int row = firstRow(index);
-		if (row < 0) {
-			return -1;
-		}
-		while (row + 1 < rows && rowLine[row + 1] == index && rowStart[row + 1] <= at) {
-			row++;
-		}
-		return row;
+		measureRows();
+		return rowStack.rowAt(index, at);
 	}
 
 	/** Measures the rows of every Cut-out line of the song, once per lyrics and look; a column then starts its stack anew. */
 	private void measureRows() {
-		List<LyricLine> all = motion.lines;
-
-		if (all == planOf) {
-			return;
-		}
-		planOf = all;
-		CutoutLyrics.Measure[] measures = new CutoutLyrics.Measure[all.size()];
-		int count = 0;
-		for (int i = 0; i < all.size(); i++) {
-			LyricLine line = all.get(i);
-			if (LyricTimes.main(line) && !LyricBreaks.is(line) && !line.adlibOnly()) {
-				measures[i] = cutout.measure(line, LyricTimes.lineEnd(all, i));
-				count += measures[i].heights().length;
-			}
-		}
-		firstRow = new int[all.size()];
-		java.util.Arrays.fill(firstRow, -1);
-		rows = count;
-		rowHeight = new float[count];
-		rowFit = new float[count];
-		rowStart = new long[count];
-		rowLine = new int[count];
-		rowRepeat = new int[count];
-		java.util.Arrays.fill(rowRepeat, -1);
-		stackTop = new float[count];
-		int r = 0;
-		int before = -1;
-		for (int i = 0; i < all.size(); i++) {
-			if (measures[i] == null || measures[i].heights().length == 0) {
-				continue;
-			}
-			firstRow[i] = r;
-			float[] heights = measures[i].heights();
-			// the line before sung again right away (case, marks and ad-libs aside): it takes that line's place instead of standing under it
-			boolean again = before >= 0 && LyricChorus.sameLine(all.get(i).text(), all.get(before).text())
-				&& measures[before].heights().length == heights.length;
-			for (int g = 0; g < heights.length; g++) {
-				rowFit[r] = Math.max(1f, heights[g]);
-				rowHeight[r] = rowFit[r] + (g == heights.length - 1 ? LINE_SPACE : 0f);
-				long start = measures[i].starts()[g];
-				rowStart[r] = start == Long.MAX_VALUE ? all.get(i).timeMs() : start;
-				rowLine[r] = i;
-				rowRepeat[r] = again ? firstRow[before] + g : -1;
-				r++;
-			}
-			before = i;
-		}
-		plannedRoom = -1f;
-		stackNow = null;
+		rowStack.plan(motion.lines, measurer);
 	}
 
 	/** @return where a line's rows stand and when they come and go, by its column's plan; rows before the column's first never show */
 	private CutoutLyrics.Part part(Shown shown) {
-		int first = firstRow(shown.index);
-		if (first < 0 || shown.column == null) {
-			return null;
-		}
-		int count = 0;
-		while (first + count < rows && rowLine[first + count] == shown.index) {
-			count++;
-		}
-		float[] tops = new float[count];
-		float[] fit = new float[count];
-		long[] appear = new long[count];
-		long[] goneFrom = new long[count];
-		long[] goneFor = new long[count];
-		for (int g = 0; g < count; g++) {
-			int r = first + g;
-			fit[g] = rowFit[r];
-			goneFor[g] = CutoutStack.OUT_MS;
-			goneFrom[g] = Long.MAX_VALUE;
-			if (r < shown.fromRow) {
-				appear[g] = Long.MAX_VALUE;
-			} else {
-				tops[g] = stackTop[r];
-				// scrolling, a row is there as it reaches the room; on a page, a line comes in whole as it starts, under the lines before
-				appear[g] = shown.column == CutoutFlow.Mode.SCROLL ? Long.MIN_VALUE : rowStart[first] - CutoutStack.IN_MS;
-			}
-			// the line sung again right away takes this row's place: this one goes as the new one comes
-			int again = takenBy(r);
-			if (again >= 0 && appear[g] != Long.MAX_VALUE) {
-				long from = rowStart[firstRow[rowLine[again]]] - REPLACE_MS / 2;
-				if (from < goneFrom[g]) {
-					goneFrom[g] = from;
-					goneFor[g] = REPLACE_MS;
-				}
-			}
-		}
-		return new CutoutLyrics.Part(tops, fit, appear, goneFrom, goneFor);
+		return shown.column == null ? null : rowStack.part(shown.index, shown.fromRow, shown.column == CutoutFlow.Mode.SCROLL);
 	}
 
 	/** Gives a line the place of the column it joins: its spot, size and turn, and the column's flow, room and stack. */
@@ -1410,35 +1290,9 @@ final class WorldLyrics {
 	/** Notes when the player moves, for the Auto flow: still for a while, the column scrolls; moving, it turns pages. */
 	private void watchMoving(Minecraft client) {
 		var player = client.player;
-		double x = player.getX();
-		double y = player.getY();
-		double z = player.getZ();
-		if (Double.isNaN(lastX) || Math.abs(x - lastX) + Math.abs(y - lastY) + Math.abs(z - lastZ) > MOVED_BLOCKS) {
+		if (pace.watch(client.level, player.getX(), player.getY(), player.getZ(), dt)) {
 			flow.moved(System.currentTimeMillis());
 		}
-		// the speed and the way the player goes, measured over a fifth of a second: for a block placed ahead while moving fast
-		sinceSpeed += dt;
-		if (Double.isNaN(speedX)) {
-			speedX = x;
-			speedY = y;
-			speedZ = z;
-			sinceSpeed = 0f;
-		} else if (sinceSpeed >= SPEED_SECONDS) {
-			double way = Math.sqrt((x - speedX) * (x - speedX) + (y - speedY) * (y - speedY) + (z - speedZ) * (z - speedZ));
-			speed = way / sinceSpeed;
-			if (way > 1e-3) {
-				goX = (x - speedX) / way;
-				goY = (y - speedY) / way;
-				goZ = (z - speedZ) / way;
-			}
-			speedX = x;
-			speedY = y;
-			speedZ = z;
-			sinceSpeed = 0f;
-		}
-		lastX = x;
-		lastY = y;
-		lastZ = z;
 	}
 
 	/**
@@ -1461,8 +1315,8 @@ final class WorldLyrics {
 				shown.clear();
 			}
 		}
-		if (current != null && current.column != null && current.stack == stackNow) {
-			stackAhead(current.index);
+		if (current != null && current.column != null && rowStack.goesOn(current.stack, current.index)) {
+			rowStack.ahead(current.index);
 		}
 	}
 
@@ -1482,7 +1336,7 @@ final class WorldLyrics {
 
 	// ------------------------------------------------------------------------------------------------ placed by the view
 
-	/** The room kept around every HUD panel, in GUI pixels. */
+	/** The room kept around every element of the HUD where there is enough, in GUI pixels: a wish, the lyrics may reach under them. */
 	private static final int HUD_MARGIN_PIXELS = 10;
 	/**
 	 * Where the hand and the item it holds lie in first person: from this far across to the screen's side, and up to this height; in third person
@@ -1501,8 +1355,6 @@ final class WorldLyrics {
 	private static final double AHEAD_WAYS = 6.0;
 	private static final long AHEAD_LEAST_MS = 2000L;
 	private static final long AHEAD_MOST_MS = 8000L;
-	/** The speed is measured over this long, in seconds. */
-	private static final float SPEED_SECONDS = 0.2f;
 	/** A Cut-out block wants this many rows. */
 	private static final int WANTED_ROWS = 6;
 	/**
@@ -1512,12 +1364,7 @@ final class WorldLyrics {
 	private static final double WALL_COVER_SHARE = 0.4;
 	private static final double LEAST_COVER_BLOCKS = 0.3;
 
-	/** A block's size and place are fitted to what was chosen this many times as it is stood, its size by no more than this either way each time. */
-	private static final int FIT_PASSES = 3;
-	private static final double LEAST_FIT = 0.5;
-	private static final double MOST_FIT = 1.25;
-	/** A view whose direction has less than this of its length across the ground looks straight up or down: a block then turns by the view's yaw. */
-	private static final double STRAIGHT_UP_OR_DOWN = 0.05;
+	private final LyricFit fit = new LyricFit();
 
 	private final LyricSpots.Ask ask = new LyricSpots.Ask();
 	/** The one size tried for a size the player chose. */
@@ -1528,15 +1375,6 @@ final class WorldLyrics {
 	private final double[] blockPlace = new double[2];
 	private final double[] blockRect = new double[4];
 	private final double[] gridPlace = new double[2];
-	/** The player's speed in blocks per second and the way they go, and where they were when it was last measured. */
-	private double speed;
-	private double goX;
-	private double goY;
-	private double goZ;
-	private double speedX = Double.NaN;
-	private double speedY;
-	private double speedZ;
-	private float sinceSpeed;
 
 	private LyricSpots.Mode mode() {
 		return switch (music.worldPlacement.get()) {
@@ -1554,14 +1392,16 @@ final class WorldLyrics {
 
 	/**
 	 * Chooses a block's spot from the view ({@link LyricSpots}), into {@link #chosen}: by the grid's last look, with the crosshair and the horizon
-	 * where they lie in that look's picture now, clear of every HUD panel shown, of the hand and the held item, and of the lines still standing.
+	 * where they lie in that look's picture now, clear of the lines still standing and, where there is room, of every element of
+	 * the HUD, the hand and the held item.
 	 *
 	 * @param halfWidth    half the block's width at its size on the screen, as a share of the screen's half width
 	 * @param rowHeight    the height of one of its rows, as a share of the screen's half height
+	 * @param lineRows     the rows the line itself takes: a smaller room is the very last choice
 	 * @param clearOfLines whether it keeps clear of the lines still standing
-	 * @return whether there is a spot; without one nothing is drawn in the world
+	 * @return whether there is a look to choose by; {@link #place(Shown, float, float, float)} then takes the best spot there is
 	 */
-	private boolean chooseSpot(Minecraft client, Shown placing, double halfWidth, double rowHeight, int wantedRows, int leastRows, boolean clearOfLines, float viewYaw,
+	private boolean askForSpot(Minecraft client, Shown placing, double halfWidth, double rowHeight, int wantedRows, int lineRows, boolean clearOfLines, float viewYaw,
 							   float viewPitch) {
 		chosen.kind = LyricSpots.Kind.NONE;
 		if (!openSky.fresh() || !crosshairInGrid(viewYaw, viewPitch)) {
@@ -1572,8 +1412,13 @@ final class WorldLyrics {
 		double fov = openSky.halfFovY();
 		double shape = openSky.aspect();
 		ask.mode = mode();
-		ask.depth = openSky.distance();
-		ask.sky = openSky.open();
+		// copies: what the rays to a chosen spot meet is noted in them
+		System.arraycopy(openSky.distance(), 0, spotDepth, 0, spotDepth.length);
+		System.arraycopy(openSky.open(), 0, spotSky, 0, spotSky.length);
+		ask.depth = spotDepth;
+		ask.sky = spotSky;
+		ask.tan = Math.tan(Math.toRadians(fov));
+		ask.leastBlocks = Math.clamp(pace.speed() * LyricSpots.LEAST_WAY_SECONDS, LyricSpots.LEAST_BLOCKS, LyricSpots.OPEN_LEAST_BLOCKS);
 		ask.light = openSky.light();
 		ask.columns = WorldLyricOpenSky.COLUMNS;
 		ask.rows = WorldLyricOpenSky.ROWS;
@@ -1585,16 +1430,18 @@ final class WorldLyrics {
 		ask.halfWidth = halfWidth;
 		ask.rowHeight = rowHeight;
 		ask.wantedRows = wantedRows;
-		ask.leastRows = leastRows;
-		// Auto: the size from the room at this placement, a step smaller for a long line or a block of lines, and all of it in its free area
+		ask.leastRows = 1;
+		ask.noSky = false;
+		ask.lineRows = lineRows;
+		// Auto: the size from the room at this placement, a step smaller for a long line or a block of lines
 		boolean auto = music.worldSize.get() == LyricReach.Size.AUTO;
 		LyricLine line = motion.line(placing.index);
 		String text = line == null ? "" : line.text();
 		ask.scales = auto ? LyricReach.autoScales(LyricTimes.words(text), text.indexOf(LyricGroups.BREAK) >= 0) : ONE_SCALE;
-		ask.wholeInSky = auto;
 		ask.takenCount = 0;
-		takeHud(client);
-		takeHand(client);
+		ask.coveringCount = 0;
+		noteHud(client);
+		noteHand(client);
 		if (clearOfLines) {
 			for (Shown shown : lines) {
 				if (shown != placing && shown.on() && !shown.leaving && shown.alpha() > VISIBLE_ALPHA && blockOnScreen(shown, gridYaw, gridPitch, fov, shape, blockRect)) {
@@ -1604,49 +1451,146 @@ final class WorldLyrics {
 		}
 		anchor.song(MusicService.trackNumber());
 		ask.lastSide = anchor.side();
-		ask.moving = speed > MOVING_BLOCKS_PER_SECOND;
+		ask.moving = pace.speed() > MOVING_BLOCKS_PER_SECOND;
 		if (ask.moving) {
 			// the way ahead where it lies in the picture; moving backwards or sideways out of it, the crosshair stands for it
-			boolean ahead = WorldLyricView.project(goX, goY, goZ, gridYaw, gridPitch, fov, shape, gridPlace);
+			boolean ahead = WorldLyricView.project(pace.goX(), pace.goY(), pace.goZ(), gridYaw, gridPitch, fov, shape, gridPlace);
 			ask.aheadX = ahead ? Math.clamp(gridPlace[0], -1.0, 1.0) : ask.crossX;
 			ask.aheadY = ahead ? Math.clamp(gridPlace[1], -1.0, 1.0) : ask.crossY;
-			ask.aheadBlocks = speed * Math.clamp(placing.lengthMs, AHEAD_LEAST_MS, AHEAD_MOST_MS) / 1000.0 * AHEAD_WAYS;
+			ask.aheadBlocks = pace.speed() * Math.clamp(placing.lengthMs, AHEAD_LEAST_MS, AHEAD_MOST_MS) / 1000.0 * AHEAD_WAYS;
 		}
-		return LyricSpots.choose(ask, chosen);
+		return true;
 	}
 
-	/** Takes every element of the HUD shown now (the chat, the scoreboard, the info bar, the panels) with a margin; they lie on the screen, so they move with the crosshair in the grid's picture. */
-	private void takeHud(Minecraft client) {
+	/** The grid's last look as a line is placed by it: what the rays to a chosen spot meet is noted here. */
+	private final float[] spotDepth = new float[WorldLyricOpenSky.COLUMNS * WorldLyricOpenSky.ROWS];
+	private final boolean[] spotSky = new boolean[WorldLyricOpenSky.COLUMNS * WorldLyricOpenSky.ROWS];
+	/** The nearer spot kept for when no other is seen whole, and how much nearer it has to stand. */
+	private final LyricSpots.Spot nearest = new LyricSpots.Spot();
+	/** So many spots are tried at most for one that is seen whole. */
+	private static final int SIGHT_TRIES = 4;
+
+	/**
+	 * Stands a block at the best spot of what was asked for ({@link #askForSpot}). The spot is looked at once more from the eye as it is now, with a few
+	 * rays to the whole block: one in the sky must be open, any other is moved nearer along the same lines of sight, before what the rays met, so it stands
+	 * in free air and is seen whole, at the same place and size. Where that is too near, another spot is chosen,
+	 * and the nearest one kept only when none is better.
+	 *
+	 * @param perBlock  the block's size, in blocks per text unit and block of distance
+	 * @param width     its width, in text units
+	 * @param rowHeight the height of one of its rows, in text units
+	 * @return whether it has a spot; without one nothing is drawn in the world
+	 */
+	private boolean place(Shown shown, float perBlock, float width, float rowHeight) {
+		double nearestShare = 0.0;
+		nearest.kind = LyricSpots.Kind.NONE;
+		for (int tried = 0; tried < SIGHT_TRIES && LyricSpots.choose(ask, chosen); tried++) {
+			standAt(shown, perBlock, width, chosen.rows * rowHeight);
+			boolean sky = chosen.kind == LyricSpots.Kind.SKY;
+			double share = seenShare(shown, sky);
+			double usual = chosen.kind == LyricSpots.Kind.OPEN ? LyricSpots.OPEN_LEAST_BLOCKS : ask.leastBlocks;
+			if (share >= 1.0 || !sky && chosen.distance * share >= usual) {
+				standNearer(shown, Math.min(1.0, share));
+				placed(shown);
+				return true;
+			}
+			// something stands in that piece of sky, and in the next one too: it is no open sky
+			ask.noSky |= sky && tried > 0;
+			if (!sky && chosen.distance * share >= ask.leastBlocks && chosen.distance * share > nearest.distance * nearestShare) {
+				nearest.set(chosen);
+				nearestShare = share;
+			}
+		}
+		if (nearest.kind == LyricSpots.Kind.NONE) {
+			return false;
+		}
+		chosen.set(nearest);
+		standAt(shown, perBlock, width, chosen.rows * rowHeight);
+		standNearer(shown, nearestShare);
+		placed(shown);
+		return true;
+	}
+
+	/** A block has its spot: its side is the song's from now on. */
+	private void placed(Shown shown) {
+		anchor.placed(chosen.x - ask.crossX);
+		if (DebugHooks.ACTIVE) {
+			DebugHooks.log(DebugCategory.MUSIC, "World lyric {}: placed {} at {} blocks, {} rows, size {}, at {} {} of the view, quiet zone {} %, {} x {} degrees, {} % under the HUD", shown.index,
+				chosen.kind, Math.round(shown.placedDistance * 10.0) / 10.0, chosen.rows, chosen.scale, Math.round((chosen.x - ask.crossX) * 100.0) / 100.0,
+				Math.round((chosen.y - ask.crossY) * 100.0) / 100.0, Math.round(chosen.quiet * 100f), Math.round(shown.halfWidth * 2f), Math.round(shown.halfHeight * 2f), Math.round(chosen.under * 100f));
+		}
+	}
+
+	/** Moves a block toward the eye along the lines of sight to it: the same place and size on the screen, at this share of its distance. */
+	private void standNearer(Shown shown, double share) {
+		shown.x = eye.x + (shown.x - eye.x) * share;
+		shown.y = eye.y + (shown.y - eye.y) * share;
+		shown.z = eye.z + (shown.z - eye.z) * share;
+		shown.unit *= (float) share;
+		shown.placedDistance *= share;
+	}
+
+	/**
+	 * Looks along a few rays from the eye to a block, as it will be seen: turned to the eye. What they meet is noted in the grid's copy, for the next choice.
+	 *
+	 * @param sky whether it stands in the sky: the rays then go as far as the grid looks, so nothing may stand behind it either
+	 * @return the share of its distance it can stand at with nothing before it; 1 or more when nothing is
+	 */
+	private double seenShare(Shown shown, boolean sky) {
+		Minecraft client = Minecraft.getInstance();
+		var fluids = client.player != null && client.player.isUnderWater() ? net.minecraft.world.level.ClipContext.Fluid.NONE : net.minecraft.world.level.ClipContext.Fluid.ANY;
+		double distance = distance(shown);
+		return LyricSight.share(shown.x - eye.x, shown.y - eye.y, shown.z - eye.z, Math.tan(Math.toRadians(shown.halfWidth)) * distance,
+			Math.tan(Math.toRadians(shown.halfHeight)) * distance, sky ? WorldLyricOpenSky.MOST_REACH_BLOCKS : 0.0,
+			(dx, dy, dz, wanted) -> reach(dx, dy, dz, wanted, fluids), this::noteMet);
+	}
+
+	/** Notes what a ray met in the grid's copy, so the next spot is chosen knowing it. */
+	private void noteMet(double dx, double dy, double dz, double reached) {
+		if (!WorldLyricView.project(dx, dy, dz, openSky.yaw(), openSky.pitch(), openSky.halfFovY(), openSky.aspect(), gridPlace)) {
+			return;
+		}
+		int column = WorldLyricOpenSky.column(gridPlace[0]);
+		int row = WorldLyricOpenSky.row(gridPlace[1]);
+		if (column >= 0 && row >= 0) {
+			int cell = row * WorldLyricOpenSky.COLUMNS + column;
+			spotDepth[cell] = (float) Math.min(spotDepth[cell], reached);
+			spotSky[cell] = false;
+		}
+	}
+
+	/** Notes every element of the HUD shown now (the chat, the scoreboard, the info bar, the panels) with a margin; they lie on the screen, so they move with the crosshair in the grid's picture. */
+	private void noteHud(Minecraft client) {
 		int width = client.getWindow().getGuiScaledWidth();
 		int height = client.getWindow().getGuiScaledHeight();
 		if (width <= 0 || height <= 0) {
 			return;
 		}
-		for (dev.tim1337.lumio.ui.EditableHud hud : ModFeatures.editableHuds()) {
+		for (dev.tim1337.lumio.ui.EditableHud hud : ModFeatures.editableHudsKept()) {
 			int[] box = hud.hudShown() ? hud.hudBounds() : null;
 			if (box != null && box[2] > 0 && box[3] > 0) {
-				ask.take(ask.crossX + (box[0] - HUD_MARGIN_PIXELS) * 2.0 / width - 1.0, ask.crossX + (box[0] + box[2] + HUD_MARGIN_PIXELS) * 2.0 / width - 1.0,
+				ask.cover(ask.crossX + (box[0] - HUD_MARGIN_PIXELS) * 2.0 / width - 1.0, ask.crossX + (box[0] + box[2] + HUD_MARGIN_PIXELS) * 2.0 / width - 1.0,
 					ask.crossY + 1.0 - (box[1] + box[3] + HUD_MARGIN_PIXELS) * 2.0 / height, ask.crossY + 1.0 - (box[1] - HUD_MARGIN_PIXELS) * 2.0 / height);
 			}
 		}
 	}
 
-	/** Takes where the hand and the item it holds lie in first person (both lower corners with an item in the other hand), or the player's model in third person. */
-	private void takeHand(Minecraft client) {
+	/** Notes where the hand and the item it holds lie in first person (both lower corners with an item in the other hand), or the player's model in third person. */
+	private void noteHand(Minecraft client) {
 		if (client.player == null) {
 			return;
 		}
 		if (!client.options.getCameraType().isFirstPerson()) {
-			ask.take(ask.crossX - MODEL_HALF_WIDTH, ask.crossX + MODEL_HALF_WIDTH, ask.crossY - 1.0, ask.crossY + MODEL_TOP);
+			ask.cover(ask.crossX - MODEL_HALF_WIDTH, ask.crossX + MODEL_HALF_WIDTH, ask.crossY - 1.0, ask.crossY + MODEL_TOP);
 			return;
 		}
 		boolean right = client.player.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT;
 		boolean both = !client.player.getOffhandItem().isEmpty();
 		if (right || both) {
-			ask.take(ask.crossX + HAND_FROM, ask.crossX + 1.0, ask.crossY - 1.0, ask.crossY + HAND_TOP);
+			ask.cover(ask.crossX + HAND_FROM, ask.crossX + 1.0, ask.crossY - 1.0, ask.crossY + HAND_TOP);
 		}
 		if (!right || both) {
-			ask.take(ask.crossX - 1.0, ask.crossX - HAND_FROM, ask.crossY - 1.0, ask.crossY + HAND_TOP);
+			ask.cover(ask.crossX - 1.0, ask.crossX - HAND_FROM, ask.crossY - 1.0, ask.crossY + HAND_TOP);
 		}
 	}
 
@@ -1659,50 +1603,23 @@ final class WorldLyrics {
 	 */
 	private void standAt(Shown shown, float perBlock, float widthUnits, float heightUnits) {
 		double distance = chosen.distance;
-		float size = perBlock * chosen.scale;
-		double aimX = chosen.x;
-		double aimY = chosen.y;
-		// it stands square to the view of this moment, not to the line from the eye: upright, turned the way the player looks and leaned as the view
-		// is, so it is seen level on the screen and not as if rolled, also off to the side and looking steeply down or up
-		WorldLyricView.direction(ask.crossX, ask.crossY, openSky.yaw(), openSky.pitch(), openSky.halfFovY(), openSky.aspect(), wantedDirection);
-		double yaw = Math.toRadians(openSky.yaw());
-		boolean steep = Math.hypot(wantedDirection[0], wantedDirection[2]) < STRAIGHT_UP_OR_DOWN;
-		float facing = LyricUpright.facing(steep ? -Math.sin(yaw) : wantedDirection[0], steep ? Math.cos(yaw) : wantedDirection[2]);
-		float tilt = LyricUpright.leanToward(Math.asin(Math.clamp(wantedDirection[1], -1.0, 1.0)));
-		// off the middle of the view a block is seen a little larger than its angles say, and a little off its middle; so its size and its
-		// place are fitted, until what is drawn lies where it was chosen and is as large as it was chosen
-		for (int pass = 0; pass <= FIT_PASSES; pass++) {
-			WorldLyricView.direction(aimX, aimY, openSky.yaw(), openSky.pitch(), openSky.halfFovY(), openSky.aspect(), wantedDirection);
-			shown.x = eye.x + wantedDirection[0] * distance;
-			shown.y = eye.y + wantedDirection[1] * distance;
-			shown.z = eye.z + wantedDirection[2] * distance;
-			shown.unit = size * (float) distance;
-			shown.halfWidth = (float) Math.toDegrees(Math.atan(widthUnits / 2f * size));
-			shown.halfHeight = (float) Math.toDegrees(Math.atan(heightUnits / 2f * size));
-			shown.facing = facing;
-			shown.tilt = tilt;
-			if (pass == FIT_PASSES || !blockOnScreen(shown, openSky.yaw(), openSky.pitch(), openSky.halfFovY(), openSky.aspect(), blockRect)) {
-				break;
-			}
-			double seenHalfWidth = (blockRect[1] - blockRect[0]) / 2.0;
-			double seenHalfHeight = (blockRect[3] - blockRect[2]) / 2.0;
-			if (seenHalfWidth > 1e-6 && seenHalfHeight > 1e-6) {
-				size *= (float) Math.clamp(Math.min(ask.halfWidth * chosen.scale / seenHalfWidth, chosen.rows * ask.rowHeight * chosen.scale / 2.0 / seenHalfHeight), LEAST_FIT, MOST_FIT);
-			}
-			aimX += chosen.x - (blockRect[0] + blockRect[1]) / 2.0;
-			aimY += chosen.y - (blockRect[2] + blockRect[3]) / 2.0;
-		}
+		double wanted = perBlock * chosen.scale;
+		// it is turned to the eye from its first frame on (see watchStanding), never rolled
+		fit.fit(chosen.x, chosen.y, ask.halfWidth * chosen.scale, chosen.rows * ask.rowHeight * chosen.scale / 2.0, wanted, widthUnits, heightUnits, openSky.yaw(), openSky.pitch(),
+			openSky.halfFovY(), openSky.aspect());
+		shown.x = eye.x + fit.direction[0] * distance;
+		shown.y = eye.y + fit.direction[1] * distance;
+		shown.z = eye.z + fit.direction[2] * distance;
+		shown.unit = (float) (fit.size * distance);
+		shown.halfWidth = (float) Math.toDegrees(Math.atan(widthUnits / 2.0 * fit.size));
+		shown.halfHeight = (float) Math.toDegrees(Math.atan(heightUnits / 2.0 * fit.size));
+		shown.facing = fit.facing;
+		shown.tilt = fit.tilt;
 		shown.sky = chosen.kind == LyricSpots.Kind.SKY;
 		shown.kind = chosen.kind;
 		shown.placedDistance = distance;
 		shown.cover = chosen.kind == LyricSpots.Kind.WALL ? Math.clamp(chosen.surface * WALL_COVER_SHARE, LEAST_COVER_BLOCKS, WorldLyricDepth.COVER_BLOCKS)
 			: WorldLyricDepth.COVER_BLOCKS;
-		anchor.placed(chosen.x - ask.crossX);
-		if (DebugHooks.ACTIVE) {
-			DebugHooks.log(DebugCategory.MUSIC, "World lyric {}: placed {} at {} blocks, {} rows, size {}, at {} {} of the view, quiet zone {} %, {} x {} degrees", shown.index,
-				chosen.kind, Math.round(distance * 10.0) / 10.0, chosen.rows, chosen.scale, Math.round((chosen.x - ask.crossX) * 100.0) / 100.0,
-				Math.round((chosen.y - ask.crossY) * 100.0) / 100.0, Math.round(chosen.quiet * 100f), Math.round(shown.halfWidth * 2f), Math.round(shown.halfHeight * 2f));
-		}
 	}
 
 	/** @return the size a Cut-out block is placed at, in blocks per text unit and block of distance: by the Size setting alone */
@@ -1715,23 +1632,26 @@ final class WorldLyrics {
 		return music.adlibsShown() ? CutoutLyrics.COLUMN * CutoutLyrics.ADLIB_ROOM : CutoutLyrics.COLUMN;
 	}
 
-	/** Chooses the spot of a Cut-out block for the view now, into {@link #chosen}; its rows as many as fit, down to one. */
-	private boolean chooseCutout(Minecraft client, Shown placing, float viewYaw, float viewPitch) {
+	/** Asks for the spot of a Cut-out block for the view now: with room for the line in all its rows, unless it is taller than a block may be. */
+	private boolean askForCutout(Minecraft client, Shown placing, float viewYaw, float viewPitch) {
 		float perBlock = cutoutPerBlock();
 		double tan = Math.tan(Math.toRadians(halfFovY));
 		double rowHeight = CutoutLyrics.height(1) * perBlock / tan;
 		int wanted = Math.clamp((int) (LyricReach.MOST_BLOCK_HEIGHT * 2.0 / rowHeight), 1, WANTED_ROWS);
-		return chooseSpot(client, placing, cutoutWidth() / 2.0 * perBlock / (tan * aspect), rowHeight, wanted, 1, false, viewYaw, viewPitch);
+		measureRows();
+		int lineRows = Math.max(1, (int) Math.ceil(rowStack.tall(placing.index) / CutoutLyrics.height(1)));
+		return askForSpot(client, placing, cutoutWidth() / 2.0 * perBlock / (tan * aspect), rowHeight, wanted, lineRows, false, viewYaw, viewPitch);
 	}
 
 	/**
-	 * Gives a Cut-out column its spot in the view of this moment. Without one (Sky with no sky in view, or no room for a single row) the line is
-	 * not shown in the world.
+	 * Gives a Cut-out column its spot in the view of this moment. Without one (no free air far enough away that is seen whole, or no room for a
+	 * single row) the line is not shown in the world but on the screen ({@link #onScreen}).
 	 *
 	 * @return the column's room: its height in text units
 	 */
 	private float placeCutoutAnew(Minecraft client, Shown fresh, float viewYaw, float viewPitch) {
-		if (!chooseCutout(client, fresh, viewYaw, viewPitch)) {
+		float width = cutoutWidth();
+		if (!askForCutout(client, fresh, viewYaw, viewPitch) || !place(fresh, cutoutPerBlock(), width, CutoutLyrics.height(1))) {
 			if (DebugHooks.ACTIVE) {
 				DebugHooks.log(DebugCategory.MUSIC, "World lyric {}: no spot in the view, not shown in the world", fresh.index);
 			}
@@ -1739,8 +1659,6 @@ final class WorldLyrics {
 			return CutoutLyrics.height(1);
 		}
 		float room = CutoutLyrics.height(chosen.rows);
-		float width = cutoutWidth();
-		standAt(fresh, cutoutPerBlock(), width, room);
 		fresh.wrap = WRAP_WIDTH;
 		fresh.textScale = 1f;
 		fresh.wordsShare = CutoutLyrics.COLUMN / width;
@@ -1819,8 +1737,8 @@ final class WorldLyrics {
 				double dy = shown.y - eye.y + side * across * axes[4] + rise * up * axes[1];
 				double dz = shown.z - eye.z + side * across * axes[5] + rise * up * axes[2];
 				double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
-				// a far block is drawn over far terrain on purpose: only something near hides it
-				double limit = Math.min(length * shown.nearer, LyricReadable.NEAR_COVER_BLOCKS);
+				// a far block is drawn over far terrain on purpose: only something near hides it, unless the player lets terrain hide the lyrics
+				double limit = music.worldThroughBlocks.get() ? Math.min(length * shown.nearer, LyricReadable.NEAR_COVER_BLOCKS) : length;
 				if (length > 1e-6 && reach(dx / length, dy / length, dz / length, limit) < limit - READ_MARGIN_BLOCKS) {
 					hidden++;
 				}
@@ -1900,26 +1818,6 @@ final class WorldLyrics {
 		boolean inFront = WorldLyricView.project(shown.x - eye.x, shown.y - eye.y, shown.z - eye.z, viewYaw, viewPitch, halfFovY, aspect, screenPlace);
 		return CutoutPlace.where(inFront, screenPlace[0], screenPlace[1], WorldLyricView.share(shown.halfWidth, halfFovY) / aspect,
 			WorldLyricView.share(shown.halfHeight, halfFovY));
-	}
-
-	/**
-	 * A column the view has left moves as a whole to the spot the sung line was just given (nothing of it is seen meanwhile), and comes in there
-	 * anew. Its stack keeps its lines at the bottom of the new room.
-	 */
-	private void moveColumn(Shown lead, float room) {
-		float before = lead.room;
-		if (lead.stack != null) {
-			lead.stack.shift(before - room);
-		}
-		lead.room = room;
-		for (Shown shown : lines) {
-			if (shown != lead && shown.on() && shown.column != null && !shown.leaving) {
-				copyPlace(lead, shown);
-				shown.appear = 0f;
-			}
-		}
-		lead.appear = 0f;
-		lead.part = part(lead);
 	}
 
 	/**
@@ -2545,17 +2443,6 @@ final class WorldLyrics {
 		return faintest != null ? faintest : lines[0];
 	}
 
-	/** @return whether the line is the last of the song or followed by a long instrumental part, after which it stays a moment longer */
-	private static boolean beforeLongGap(List<LyricLine> all, int index, long endMs) {
-		for (int i = index + 1; i < all.size(); i++) {
-			LyricLine next = all.get(i);
-			if (LyricTimes.main(next) && !next.adlibOnly()) {
-				return next.timeMs() - endMs >= LONG_GAP_MS;
-			}
-		}
-		return true;
-	}
-
 	/** @return the letters of each row, for the debug log, which never holds the lyrics themselves */
 	private static String rowLengths(List<String> rows) {
 		StringBuilder out = new StringBuilder("(");
@@ -2577,7 +2464,7 @@ final class WorldLyrics {
 
 	/**
 	 * Finds the spot of a line (or of an ad-lib sung alone) from its size: its rows and the angles it covers follow from its width at the size
-	 * set, and the view gives it its spot ({@link #chooseSpot}), clear of the lines still standing; only without such a spot in the place of one of
+	 * set, and the view gives it its spot ({@link #askForSpot}), clear of the lines still standing; only without such a spot in the place of one of
 	 * them, which then goes (see {@link #makeWay}). Without any spot it is not shown in the world.
 	 */
 	private void place(Minecraft client, Shown shown, String text, float scale, float viewYaw, float viewPitch) {
@@ -2585,15 +2472,15 @@ final class WorldLyrics {
 		double tan = Math.tan(Math.toRadians(halfFovY));
 		double across = Math.tan(Math.toRadians(halfAngles[0]));
 		double up = Math.tan(Math.toRadians(halfAngles[1]));
-		if (!chooseSpot(client, shown, across / (tan * aspect), 2.0 * up / tan, 1, 1, true, viewYaw, viewPitch)
-			&& !chooseSpot(client, shown, across / (tan * aspect), 2.0 * up / tan, 1, 1, false, viewYaw, viewPitch)) {
+		float width = (float) (2.0 * across / perBlock);
+		float height = (float) (2.0 * up / perBlock);
+		if (!(askForSpot(client, shown, across / (tan * aspect), 2.0 * up / tan, 1, 1, true, viewYaw, viewPitch) && place(shown, perBlock, width, height))
+			&& !(askForSpot(client, shown, across / (tan * aspect), 2.0 * up / tan, 1, 1, false, viewYaw, viewPitch) && place(shown, perBlock, width, height))) {
 			if (DebugHooks.ACTIVE) {
 				DebugHooks.log(DebugCategory.MUSIC, "World lyric {}: no spot in the view, not shown in the world", shown.index);
 			}
 			shown.text = null;
-			return;
 		}
-		standAt(shown, perBlock, (float) (2.0 * across / perBlock), (float) (2.0 * up / perBlock));
 	}
 
 	/**
@@ -2812,23 +2699,6 @@ final class WorldLyrics {
 		return false;
 	}
 
-	/** @return whether a line stands in the Cut-out column the new one joins: its rows take their own places there, it stays */
-	/** @return the row that takes a row's place (its line sung again right after), or -1 */
-	private int takenBy(int row) {
-		for (int q = row + 1; q < rows && q <= row + TAKEN_REACH; q++) {
-			if (rowRepeat[q] == row) {
-				return q;
-			}
-		}
-		return -1;
-	}
-
-	/** @return whether a line of the column is sung again right after it, in its place: it then goes, rather than standing above as the line before */
-	private boolean takenOver(Shown shown) {
-		int first = firstRow(shown.index);
-		return first >= 0 && takenBy(first) >= 0;
-	}
-
 	private final float[] backdrop = new float[4];
 
 	/**
@@ -3009,10 +2879,14 @@ final class WorldLyrics {
 		if (shown.appear > 0f) {
 			shown.shownFor += dt;
 		}
-		shown.repeatPulse = Math.max(0f, shown.repeatPulse - dt / REPEAT_PULSE_SECONDS);
+		shown.sinceAgain = shown.sinceAgain == Float.MAX_VALUE ? shown.sinceAgain : shown.sinceAgain + dt;
 		if (sung) {
 			shown.sung = motion.sung;
 			shown.lit = motion.lit;
+		}
+		if (!shown.older && shown.dim < 1f) {
+			// an older line sung again
+			shown.dim = animated ? Math.min(1f, shown.dim + dt / COLUMN_DIM_SECONDS) : 1f;
 		}
 		if (shown.older && shown.column != null) {
 			// in a column an older line stays until its page or the stack takes it away, a little dimmer
@@ -3068,14 +2942,15 @@ final class WorldLyrics {
 				fadeZone = SCROLL_FADE;
 			}
 		}
-		// a line already sung stays where it stands and dims, softly as the next one starts (a line sung again in its place goes instead)
+		// a line already sung stays where it stands and dims, softly as the next one starts; sung again where it stands it is the line being sung
 		int age = ageInColumn(shown, (long) Math.floor(scrollAt));
 		float step = animated ? dt / PREVIOUS_SECONDS : 1f;
-		shown.previous = Mth.approach(shown.previous, age >= 1 && !takenOver(shown) ? 1f : 0f, step);
+		shown.previous = Mth.approach(shown.previous, age >= 1 ? 1f : 0f, step);
 		pose.pushPose();
 		near(pose, shown);
 		at(pose, shown);
-		boolean drawn = cutout.draw(collector, pose, line, shown.endMs, (long) Math.floor(scrollAt), alpha, animated, frame, shown.part, top, fadeTop,
+		boolean drawn = cutout.draw(collector, pose, line, shown.cutEnd, shown.sungLine == null ? line : shown.sungLine, shown.endMs,
+			shown.sungLine == null ? null : shown.sungBefore == null ? line : shown.sungBefore, (long) Math.floor(scrollAt), alpha, animated, frame, shown.part, top, fadeTop,
 			fadeZone, shown.previous, shown.backdrop);
 		pose.popPose();
 		if (drawn && alpha > 0.004f) {
@@ -3125,9 +3000,11 @@ final class WorldLyrics {
 			pose.scale(size, size, size);
 			alpha *= leaving;
 		}
-		float pulse = shown.repeatPulse * shown.repeatPulse;
-		float glow = look.glow * (LyricChorus.at(motion.lines, shown.index) ? CHORUS_GLOW : 1f) * (1f + REPEAT_GLOW * pulse);
-		float lineAlpha = Math.min(1f, alpha * look.light * (1f + REPEAT_LIGHT * pulse));
+		float glow = look.glow * (LyricChorus.at(motion.lines, shown.index) ? CHORUS_GLOW : 1f);
+		float lineAlpha = Math.min(1f, alpha * look.light);
+		// an older line lets the glow of its sung word go
+		look.follow = shown.glowFollow;
+		look.retired = shown.older;
 		if (LyricBreaks.is(line) && isDotMark(entry.sprite)) {
 			// each dot as a piece of its own, hopping in a wave from left to right
 			LyricSprites.Sprite sprite = entry.sprite;
@@ -3143,8 +3020,12 @@ final class WorldLyrics {
 			sliceFrom = Float.NEGATIVE_INFINITY;
 			sliceTo = Float.POSITIVE_INFINITY;
 		} else {
+			look.before = animated ? LyricReplay.before(shown.sinceAgain) : 0f;
 			drawLine(collector, pose, entry, shown.rowsSung, x, 0f, 1f, lineAlpha, shown.sung, shown.lit, glow, look, false);
+			look.before = 0f;
 		}
+		look.follow = null;
+		look.retired = false;
 		pose.popPose();
 		return true;
 	}
@@ -3167,10 +3048,19 @@ final class WorldLyrics {
 		int tinted;
 		int glowTone;
 		int shadow;
-		/** How much of the full glow the words not being sung have: none with the Glow "Sung word" (see {@link LyricGlow}). */
+		/** How much of the full glow every word has: only with the Glow "Whole text" (see {@link LyricGlow}). */
 		float restGlow;
 		/** Whether there is a glow at all (Glow Off: none, the letters crisp). */
 		boolean glowOn = true;
+		/** Whether the word being sung has a glow of its own (Glow "Sung word"), where it is, and whether its line is over, which lets it go. */
+		boolean sungGlow;
+		LyricGlow.Follow follow;
+		boolean retired;
+		/** The time of the lyrics, which the glow of the sung word follows, and whether it moves softly. */
+		long now;
+		boolean animated;
+		/** How much of the line's being sung the time before is still seen, as it is sung again where it stands ({@link LyricReplay}). */
+		float before;
 	}
 
 	private final Look shared = new Look();
@@ -3188,7 +3078,10 @@ final class WorldLyrics {
 		shared.glowTone = classicTone(LyricTones.Classic.GLOW, older);
 		shared.shadow = classicTone(LyricTones.Classic.SHADOW, older);
 		shared.glowOn = LyricGlow.drawn(music.worldGlow.get());
-		shared.restGlow = LyricGlow.of(music.worldGlow.get(), 0f, older);
+		shared.restGlow = LyricGlow.classicRest(music.worldGlow.get(), older);
+		shared.sungGlow = LyricGlow.ofSungWord(music.worldGlow.get());
+		shared.now = music.lyricClockMs();
+		shared.animated = animated;
 		return shared;
 	}
 
@@ -3212,7 +3105,8 @@ final class WorldLyrics {
 	 * place and size on the screen, followed as the camera moves.
 	 */
 	private void near(PoseStack pose, Shown shown) {
-		shown.nearer = WorldLyricDepth.share(distance(shown), shown.cover);
+		// with terrain hiding the lyrics they are drawn right where they stand
+		shown.nearer = music.worldThroughBlocks.get() ? WorldLyricDepth.share(distance(shown), shown.cover) : 1f;
 		if (shown.nearer < 1f) {
 			pose.last().pose().scaleLocal(shown.nearer);
 		}
@@ -3325,11 +3219,13 @@ final class WorldLyrics {
 			}
 			Shown place = adlibPlace[i];
 			Look look = look(place, hand, 0f);
+			look.follow = place.glowFollow;
 			pose.pushPose();
 			near(pose, place);
 			at(pose, place);
 			drawLine(collector, pose, entry, adlibSung[i], adlibPlaceX[i], adlibPlaceY[i], adlibPlaceScale[i], adlib.alpha * AdlibLayout.ALPHA * filmFade * songBreak.light()
 				* look.light, adlib.sung, 1f, look.glow * ADLIB_GLOW, look, true);
+			look.follow = null;
 			pose.popPose();
 		}
 	}
@@ -3587,25 +3483,99 @@ final class WorldLyrics {
 		pose.popPose();
 	}
 
-	/** The soft glow: word by word, the sung part lights up with the glow while the rest waits dimmer; line by line the whole line lights at once. */
+	/**
+	 * The soft glow: word by word, the sung part fills in while the rest waits dimmer; line by line the whole line lights at once. With the Glow "Sung word"
+	 * the word being sung glows, coming and going softly; with "Whole text" the whole line glows evenly, the sung part no more than the rest.
+	 */
 	private static void drawSoft(SubmitNodeCollector collector, PoseStack pose, Entry entry, float[] rowsSung, float alpha, float sungChars, float lit, float glow, Look look) {
 		LyricSprites.Sprite sprite = entry.sprite;
 		if (sungChars < 0f) {
+			lit = Math.max(lit, look.before);
 			if (look.glowOn) {
-				submit(collector, pose, sprite, rowsSung, LyricSprites.Sprite.Layer.GLOW, Ui.withOpacity(look.glowTone, GLOW_ALPHA * alpha * glow * Math.max(lit, look.restGlow)));
+				float share = look.restGlow;
+				if (look.sungGlow && look.follow != null) {
+					// the line is the one word: its glow stays while it is sung again where it stands, and goes softly once it is older
+					look.follow.step(look.retired ? LyricGlow.Follow.NONE : WHOLE_LINE, look.now, look.animated);
+					share = Math.max(share, look.follow.strongest());
+				}
+				submit(collector, pose, sprite, rowsSung, LyricSprites.Sprite.Layer.GLOW, Ui.withOpacity(look.glowTone, GLOW_ALPHA * alpha * glow * Math.min(1f, share)));
 			}
 			submit(collector, pose, sprite, rowsSung, LyricSprites.Sprite.Layer.TEXT, Ui.withOpacity(Ui.mix(look.rest, look.sung, lit), alpha));
 			return;
 		}
-		// with the Glow "Whole text" the whole line glows softly under the sung part's own glow
+		// with the Glow "Whole text" the whole line glows softly and evenly
 		if (look.restGlow > 0f) {
 			submit(collector, pose, sprite, rowsSung, LyricSprites.Sprite.Layer.GLOW, Ui.withOpacity(look.glowTone, GLOW_ALPHA * alpha * glow * look.restGlow));
 		}
-		if (look.glowOn) {
-			submit(collector, pose, sprite, rowsSung, LyricSprites.Sprite.Layer.SUNG_GLOW, Ui.withOpacity(look.glowTone, GLOW_ALPHA * alpha * glow));
+		if (look.glowOn && look.sungGlow && look.follow != null) {
+			wordGlow(collector, pose, sprite, rowsSung, GLOW_ALPHA * alpha * glow, look);
 		}
 		submit(collector, pose, sprite, rowsSung, LyricSprites.Sprite.Layer.TEXT, Ui.withOpacity(look.rest, alpha));
 		submit(collector, pose, sprite, rowsSung, LyricSprites.Sprite.Layer.SUNG, Ui.withOpacity(look.sung, alpha));
+		if (look.before > 0f) {
+			// sung again: what was lit the time before goes softly
+			submit(collector, pose, sprite, ALL_SUNG, LyricSprites.Sprite.Layer.SUNG, Ui.withOpacity(look.sung, alpha * look.before));
+		}
+	}
+
+	/** The key of a line sung line by line in its {@link LyricGlow.Follow}: the whole line is its one word. */
+	private static final int WHOLE_LINE = 0;
+	/** A word's key in a {@link LyricGlow.Follow}: its row in the high bits, where it starts in the row in the low ones. */
+	private static final int KEY_ROW_SHIFT = 16;
+	private static final int KEY_FROM_MASK = 0xFFFF;
+
+	/**
+	 * The glow of the word being sung, and of those before it as they go: no other word of the line has any from it. It follows the word at the time
+	 * of the lyrics ({@link LyricGlow.Follow}), so it comes and goes softly however fast the letters are sung.
+	 */
+	private static void wordGlow(SubmitNodeCollector collector, PoseStack pose, LyricSprites.Sprite sprite, float[] rowsSung, float strength, Look look) {
+		var rows = sprite.rows();
+		look.follow.step(look.retired ? LyricGlow.Follow.NONE : sungWord(rows, rowsSung), look.now, look.animated);
+		for (int slot = 0; slot < look.follow.slots(); slot++) {
+			int key = look.follow.key(slot);
+			float level = look.follow.level(slot);
+			int row = key >>> KEY_ROW_SHIFT;
+			int from = key & KEY_FROM_MASK;
+			if (key == LyricGlow.Follow.NONE || level <= 0f || row >= rows.size() || from >= rows.get(row).text().length()) {
+				continue;
+			}
+			wordGlow(collector, pose, sprite, row, from, HighlightBox.wordEnd(rows.get(row).text(), from), Ui.withOpacity(look.glowTone, strength * level));
+		}
+	}
+
+	/** @return the key of the word being sung, by where the sung letters reach: between two words the one just sung; {@link LyricGlow.Follow#NONE} before the first */
+	private static int sungWord(java.util.List<LyricSprites.Row> rows, float[] rowsSung) {
+		int row = 0;
+		while (row + 1 < rows.size() && rowsSung[row + 1] > 0f) {
+			row++;
+		}
+		String text = rows.get(row).text();
+		float here = rowsSung[row];
+		if (here <= 0f || text.isEmpty()) {
+			return LyricGlow.Follow.NONE;
+		}
+		int at = Math.min(text.length() - 1, (int) here);
+		while (at > 0 && Character.isWhitespace(text.charAt(at))) {
+			at--;
+		}
+		return row << KEY_ROW_SHIFT | HighlightBox.wordStart(text, at);
+	}
+
+	private static void wordGlow(SubmitNodeCollector collector, PoseStack pose, LyricSprites.Sprite sprite, int row, int from, int to, int color) {
+		if ((color >>> 24) == 0 || !OutlineRenderTypes.available()) {
+			return;
+		}
+		pose.pushPose();
+		pose.last().pose().scaleLocal(1f - LyricSprites.Sprite.Layer.SUNG_GLOW.depth * LAYER_NEARER);
+		add(collector, pose, sprite, LyricSprites.Sprite.Layer.SUNG_GLOW, (p, consumer) -> sprite.emitWordGlow(p, consumer, row, from, to, color));
+		pose.popPose();
+	}
+
+	/** The sung glyphs of rows sung to their ends. */
+	private static final float[] ALL_SUNG = new float[LyricSprites.MAX_ROWS];
+
+	static {
+		java.util.Arrays.fill(ALL_SUNG, Float.MAX_VALUE);
 	}
 
 	/** The part across the line that is drawn now (see {@link LyricSprites.Sprite#emitSlice}), for the dots of a break that hop one by one. */

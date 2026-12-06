@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
 
 import java.util.List;
 
@@ -30,9 +31,14 @@ public abstract class ChatHistoryMixin {
 		return lumio$keep(original.call(list), Math.min(40_000, lumio$messages() * 4));
 	}
 
-	/** The stored messages, trimmed to the configured count. */
+	/** The stored messages: each tab keeps the configured count of its own, so the mod takes out what none needs and leaves the game nothing to drop. */
+	@SuppressWarnings("unchecked")
 	@WrapOperation(method = "addMessageToQueue", at = @At(value = "INVOKE", target = "Ljava/util/List;size()I", ordinal = 0), require = 0)
 	private int lumio$messages(List<?> list, Operation<Integer> original) {
+		if (ModFeatures.CHAT != null && ModFeatures.CHAT.isEnabled()) {
+			ModFeatures.CHAT.trim((List<GuiMessage>) list);
+			return 0;
+		}
 		return lumio$keep(original.call(list), lumio$messages());
 	}
 

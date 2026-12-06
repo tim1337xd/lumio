@@ -59,4 +59,70 @@ class WorldLabelTest {
 		}
 		assertTrue(between);
 	}
+
+	@Test
+	void inThePixelFontItStepsToWholeScreenPixelsPerLabelPixel() {
+		// GUI 3: a Diana label shrinks from 1 to 0.65 with the distance, 3 to 1.95 screen pixels per label pixel: 3, then 2, never between
+		assertEquals(1f, WorldLabel.wholeStep(1f, 3.0), CLOSE);
+		assertEquals(1f, WorldLabel.wholeStep(0.9f, 3.0), CLOSE);
+		assertEquals(2f / 3f, WorldLabel.wholeStep(0.8f, 3.0), CLOSE);
+		assertEquals(2f / 3f, WorldLabel.wholeStep(0.65f, 3.0), CLOSE);
+		// GUI 2: 2, then 1
+		assertEquals(0.5f, WorldLabel.wholeStep(0.7f, 2.0), CLOSE);
+		assertEquals(1f, WorldLabel.wholeStep(0.8f, 2.0), CLOSE);
+	}
+
+	@Test
+	void inThePixelFontItIsNeverBelowOneScreenPixelPerLabelPixel() {
+		assertEquals(1f / 3f, WorldLabel.wholeStep(0.05f, 3.0), CLOSE);
+		assertEquals(0.5f, WorldLabel.wholeStep(0.1f, 2.0), CLOSE);
+	}
+
+	@Test
+	void onlyThePixelFontSteps() {
+		try {
+			Draw.setPixelFont(false);
+			assertEquals(0.8f, WorldLabel.fontSize(0.8f, 3.0), CLOSE);
+			Draw.setPixelFont(true);
+			assertEquals(2f / 3f, WorldLabel.fontSize(0.8f, 3.0), CLOSE);
+			// a size already stepped stays as it is, so a label stepped before it is drawn is drawn at that size
+			assertEquals(2f / 3f, WorldLabel.fontSize(WorldLabel.fontSize(0.8f, 3.0), 3.0), CLOSE);
+		} finally {
+			Draw.setPixelFont(false);
+		}
+	}
+
+	@Test
+	void aPlaceMovesToTheNearestWholeScreenPixel() {
+		assertEquals(100f, WorldLabel.wholePixel(100.1f, 3.0), CLOSE);
+		assertEquals(100f + 1f / 3f, WorldLabel.wholePixel(100.3f, 3.0), CLOSE);
+		assertEquals(50.5f, WorldLabel.wholePixel(50.4f, 2.0), CLOSE);
+	}
+
+	@Test
+	void textIsMeasuredAtTheLabelsSizeAndTheZoomComesBack() {
+		Draw.setZoom(1f);
+		float[] place = new float[WorldLabel.PLACE_VALUES];
+		place[WorldLabel.SIZE] = 0.65f;
+		float before = WorldLabel.measuring(place);
+		assertEquals(0.65f, Draw.zoom(), CLOSE);
+		WorldLabel.measured(before);
+		assertEquals(1f, Draw.zoom(), CLOSE);
+	}
+
+	@Test
+	void thePixelFontDrawsSmallTextAtAWholeSize() {
+		// regular text at the nearest whole size, small text one size smaller where that is not much smaller, else full
+		assertEquals(3f, Draw.wholePixelScale(1f, 3f) * 3f, CLOSE);
+		assertEquals(2f, Draw.wholePixelScale(0.85f, 3f) * 3f, CLOSE);
+		assertEquals(2f, Draw.wholePixelScale(0.85f, 2f) * 2f, CLOSE);
+		assertEquals(1f, Draw.wholePixelScale(1f, 1f), CLOSE);
+	}
+
+	@Test
+	void everyChangeOfTheFontsMakesANewGeneration() {
+		int before = TextMeasures.generation();
+		TextMeasures.changed();
+		assertTrue(TextMeasures.generation() != before);
+	}
 }

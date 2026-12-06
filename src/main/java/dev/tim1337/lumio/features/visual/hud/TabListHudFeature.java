@@ -10,7 +10,6 @@ import dev.tim1337.lumio.api.experimental.motion.Spring;
 import dev.tim1337.lumio.api.experimental.util.ServerText;
 import dev.tim1337.lumio.api.experimental.util.TabSections;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
-import dev.tim1337.lumio.config.setting.EnumSetting;
 import dev.tim1337.lumio.config.setting.FloatSetting;
 import dev.tim1337.lumio.hud.HudPanelFeature;
 import dev.tim1337.lumio.mixin.accessor.PlayerTabOverlayAccessor;
@@ -210,10 +209,6 @@ public class TabListHudFeature extends HudPanelFeature {
 	private final BooleanSetting showScores = add(new BooleanSetting("show_scores", Component.literal("Scores"), true), "Shows");
 	private final BooleanSetting pingNumber = add(new BooleanSetting("ping_number", Component.literal("Ping as number"), false), "General", "Off: bars");
 	private final BooleanSetting markSelf = add(new BooleanSetting("mark_self", Component.literal("Highlight yourself"), true), "General");
-	private final BooleanSetting steadySize = add(new BooleanSetting("steady_size", Component.literal("Steady size"), true), "General",
-		null);
-	private final EnumSetting<ShrinkAfter> shrinkAfter = add(new EnumSetting<>("shrink_after", Component.literal("Shrink after"), ShrinkAfter.TEN,
-		ShrinkAfter::displayName, EnumSetting.Style.SEGMENTED), "General");
 	private final FloatSetting columnWidth = add(new FloatSetting("column_width", Component.literal("Min column width"), 0f, 0f, 320f, 0), "General",
 		"0 is the standard width");
 
@@ -230,21 +225,7 @@ public class TabListHudFeature extends HudPanelFeature {
 	}
 
 	/** How long fewer players have to stay before the list gives a step of room back. */
-	public enum ShrinkAfter {
-		FIVE("5 s", 5_000L), TEN("10 s", 10_000L), THIRTY("30 s", 30_000L), NEVER("Never while open", TabSteady.NEVER);
-
-		private final Component displayName;
-		final long millis;
-
-		ShrinkAfter(String displayName, long millis) {
-			this.displayName = Component.literal(displayName);
-			this.millis = millis;
-		}
-
-		public Component displayName() {
-			return displayName;
-		}
-	}
+	private static final long SHRINK_AFTER_MILLIS = 10_000L;
 
 	/** An info card: it keeps its place while the list is open; its content updates in place, and it only ever grows. */
 	private static final class Card {
@@ -332,14 +313,13 @@ public class TabListHudFeature extends HudPanelFeature {
 		summary("The player list in the style of the mod");
 		offerWidth(CELL_WIDTH * 3 + 2 * PAD);
 		pingNumber.visibleWhen(showPing::get);
-		shrinkAfter.under(steadySize);
 		glowAndDepthNeedBackground();
 	}
 
 	// ----------------------------------------------------------------------------------------------------- settings card
 
 	public boolean hidesVanilla() {
-		return isEnabled();
+		return isEnabled() && !failed();
 	}
 
 	// ----------------------------------------------------------------------------------------------------- reading
@@ -498,13 +478,10 @@ public class TabListHudFeature extends HudPanelFeature {
 
 	/**
 	 * The steady size: the room for the players moves in steps of rows. It grows at once when they do not fit, and gives a step back only after
-	 * fewer have stayed for the chosen time; then the spots of those gone are given back and the list is laid out anew. When the list opens it
+	 * fewer have stayed for a while; then the spots of those gone are given back and the list is laid out anew. When the list opens it
 	 * starts from the largest room used at this kind of place in this session.
 	 */
 	private void updateSteady() {
-		if (!steadySize.get()) {
-			return;
-		}
 		int present = 0;
 		for (Spot spot : spots) {
 			present += spot.present ? 1 : 0;
@@ -516,7 +493,7 @@ public class TabListHudFeature extends HudPanelFeature {
 			now = steadyPlayers.open(placeKey(), present);
 			relayout = true;
 		} else {
-			now = steadyPlayers.update(present, System.currentTimeMillis(), shrinkAfter.get().millis);
+			now = steadyPlayers.update(present, System.currentTimeMillis(), SHRINK_AFTER_MILLIS);
 		}
 		if (now < before) {
 			spots.removeIf(spot -> !spot.present);
@@ -785,7 +762,7 @@ public class TabListHudFeature extends HudPanelFeature {
 		// after a step of room was given back the list is laid out anew; else its columns stay while it is open
 		boolean keep = sameScreen && columns > 0 && !shrunk;
 		shrunk = false;
-		boolean steady = steadySize.get() && steadyOpened;
+		boolean steady = steadyOpened;
 		int playerRoom = steady ? Math.max(spots.size(), steadyPlayers.reserved()) : spots.size();
 		TabLayout.Plan plan = keep ? TabLayout.plan(playerRoom, heights, slots, sizes, Math.round(room / keptSize), Math.round(roomHeight / keptSize), columns, rowsPerColumn,
 			cardsBelow ? 0 : cardColumns) : TabLayout.planSmallest(playerRoom, heights, slots, sizes, room, roomHeight,
@@ -813,7 +790,7 @@ public class TabListHudFeature extends HudPanelFeature {
 		// the body (the players and the info side) keeps the tallest it was at this kind of place, and gives height back late, like the players' room
 		int body = plan.bodyHeight();
 		if (steady) {
-			body = Math.max(body, keep ? steadyBody.update(body, System.currentTimeMillis(), shrinkAfter.get().millis) : steadyBody.open(placeKey(), body));
+			body = Math.max(body, keep ? steadyBody.update(body, System.currentTimeMillis(), SHRINK_AFTER_MILLIS) : steadyBody.open(placeKey(), body));
 			body = Math.min(body, Math.max(plan.bodyHeight(), Math.round(roomHeight / keptSize) - headerHeight - footerHeight - 2 * PAD));
 		}
 		height = 2 * PAD + headerHeight + body + footerHeight;

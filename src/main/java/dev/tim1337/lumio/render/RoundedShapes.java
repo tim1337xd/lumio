@@ -108,9 +108,35 @@ public final class RoundedShapes {
 	/** @return a copy of the pose for a shape to keep, the one of the shape before when the pose is the same: most shapes of a panel share one */
 	private static Matrix3x2f poseCopy(Matrix3x2fc pose) {
 		if (lastPose == null || !lastPose.equals(pose, 0f)) {
-			lastPose = new Matrix3x2f(pose);
+			lastPose = rememberedPose(pose);
 		}
 		return lastPose;
+	}
+
+	/** How many poses {@link #rememberedPose} keeps; a power of two. */
+	private static final int POSE_SLOTS = 64;
+	private static final Matrix3x2f[] POSES = new Matrix3x2f[POSE_SLOTS];
+
+	/**
+	 * @return a copy of the pose, the one made in an earlier frame where it is still remembered: every panel has a pose of its own, the same frame
+	 *         after frame, so the copies are shared across frames as they are across a panel's shapes. Same test as {@link #poseCopy}; a slot per
+	 *         hash of the pose, replaced on a miss, so it never holds more than {@link #POSE_SLOTS}. Copies are never changed after.
+	 */
+	private static Matrix3x2f rememberedPose(Matrix3x2fc pose) {
+		// + 0f makes -0 into 0, which the test counts as the same
+		int hash = Float.floatToIntBits(pose.m00() + 0f);
+		hash = hash * 31 + Float.floatToIntBits(pose.m01() + 0f);
+		hash = hash * 31 + Float.floatToIntBits(pose.m10() + 0f);
+		hash = hash * 31 + Float.floatToIntBits(pose.m11() + 0f);
+		hash = hash * 31 + Float.floatToIntBits(pose.m20() + 0f);
+		hash = hash * 31 + Float.floatToIntBits(pose.m21() + 0f);
+		int slot = (hash ^ hash >>> 16) & POSE_SLOTS - 1;
+		Matrix3x2f found = POSES[slot];
+		if (found == null || !found.equals(pose, 0f)) {
+			found = new Matrix3x2f(pose);
+			POSES[slot] = found;
+		}
+		return found;
 	}
 
 	/** A corner of a shape in screen coordinates, reused: shapes are only added on the render thread. */
@@ -143,7 +169,36 @@ public final class RoundedShapes {
 			x1 = Math.min(x1, scissor.right());
 			y1 = Math.min(y1, scissor.bottom());
 		}
-		return x1 > x0 && y1 > y0 ? new ScreenRectangle(x0, y0, x1 - x0, y1 - y0) : null;
+		return x1 > x0 && y1 > y0 ? rectangle(x0, y0, x1 - x0, y1 - y0) : null;
+	}
+
+	/** How many screen rectangles are remembered for {@link #rectangle}; a power of two. */
+	private static final int RECTANGLE_SLOTS = 256;
+	/** The left, top, width and height of the rectangle in each slot. */
+	private static final int[] RECTANGLE_KEYS = new int[RECTANGLE_SLOTS * 4];
+	private static final ScreenRectangle[] RECTANGLES = new ScreenRectangle[RECTANGLE_SLOTS];
+
+	/**
+	 * @return a screen rectangle, the one made before for the same place and size where it is still remembered: a panel adds the same shapes in
+	 *         the same places every frame, and the rectangle (with its position) is immutable, so the shapes of later frames share it. A slot per
+	 *         hash of the four numbers, replaced on a miss, so it never holds more than {@link #RECTANGLE_SLOTS}.
+	 */
+	private static ScreenRectangle rectangle(int left, int top, int width, int height) {
+		int hash = ((left * 31 + top) * 31 + width) * 31 + height;
+		int slot = (hash ^ hash >>> 16) & RECTANGLE_SLOTS - 1;
+		int key = slot * 4;
+		ScreenRectangle found = RECTANGLES[slot];
+		if (found != null && RECTANGLE_KEYS[key] == left && RECTANGLE_KEYS[key + 1] == top && RECTANGLE_KEYS[key + 2] == width
+			&& RECTANGLE_KEYS[key + 3] == height) {
+			return found;
+		}
+		found = new ScreenRectangle(left, top, width, height);
+		RECTANGLES[slot] = found;
+		RECTANGLE_KEYS[key] = left;
+		RECTANGLE_KEYS[key + 1] = top;
+		RECTANGLE_KEYS[key + 2] = width;
+		RECTANGLE_KEYS[key + 3] = height;
+		return found;
 	}
 
 	private record Shape(float x0, float y0, float x1, float y1, float centreX, float centreY, int width, int height, int radius, int thickness, int flags,

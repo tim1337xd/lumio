@@ -332,9 +332,7 @@ final class SpotifyClient {
 			if (!ensureAccess()) {
 				return null;
 			}
-			HttpURLConnection connection = (HttpURLConnection) URI.create("https://api.spotify.com/v1/me/player/currently-playing").toURL().openConnection();
-			connection.setConnectTimeout(2500);
-			connection.setReadTimeout(4000);
+			HttpURLConnection connection = MusicService.withCredentials("https://api.spotify.com/v1/me/player/currently-playing", 2500, 4000);
 			connection.setRequestProperty("Authorization", "Bearer " + accessToken);
 			try {
 				int code = connection.getResponseCode();
@@ -414,9 +412,7 @@ final class SpotifyClient {
 				case "previous" -> "previous";
 				default -> playing ? "play" : "pause";
 			};
-			HttpURLConnection connection = (HttpURLConnection) URI.create("https://api.spotify.com/v1/me/player/" + path).toURL().openConnection();
-			connection.setConnectTimeout(2500);
-			connection.setReadTimeout(4000);
+			HttpURLConnection connection = MusicService.withCredentials("https://api.spotify.com/v1/me/player/" + path, 2500, 4000);
 			connection.setRequestMethod(path.equals("play") || path.equals("pause") ? "PUT" : "POST");
 			connection.setRequestProperty("Authorization", "Bearer " + accessToken);
 			connection.setRequestProperty("Content-Length", "0");
@@ -447,9 +443,7 @@ final class SpotifyClient {
 			if (!ensureAccess()) {
 				return;
 			}
-			HttpURLConnection connection = (HttpURLConnection) URI.create("https://api.spotify.com/v1/me/player/seek?position_ms=" + Math.max(0L, milliseconds)).toURL().openConnection();
-			connection.setConnectTimeout(2500);
-			connection.setReadTimeout(4000);
+			HttpURLConnection connection = MusicService.withCredentials("https://api.spotify.com/v1/me/player/seek?position_ms=" + Math.max(0L, milliseconds), 2500, 4000);
 			connection.setRequestMethod("PUT");
 			connection.setRequestProperty("Authorization", "Bearer " + accessToken);
 			connection.setRequestProperty("Content-Length", "0");
@@ -471,9 +465,7 @@ final class SpotifyClient {
 	}
 
 	private static JsonObject postForm(String body) throws IOException {
-		HttpURLConnection connection = (HttpURLConnection) URI.create("https://accounts.spotify.com/api/token").toURL().openConnection();
-		connection.setConnectTimeout(4000);
-		connection.setReadTimeout(6000);
+		HttpURLConnection connection = MusicService.withCredentials("https://accounts.spotify.com/api/token", 4000, 6000);
 		connection.setRequestMethod("POST");
 		connection.setDoOutput(true);
 		connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");

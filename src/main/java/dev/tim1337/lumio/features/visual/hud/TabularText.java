@@ -1,5 +1,7 @@
 package dev.tim1337.lumio.features.visual.hud;
 
+import dev.tim1337.lumio.api.experimental.draw.TextMeasures;
+
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
@@ -40,13 +42,27 @@ final class TabularText {
 		return source;
 	}
 
+	/** The width last measured, and the font, digit cell and TextMeasures generation it was measured with: a value is measured once until the font changes. */
+	private Font measuredIn;
+	private float measuredDigit = -1f;
+	private float measuredWidth;
+	private int measuredAt = Integer.MIN_VALUE;
+
 	/** @return the width in panel pixels in the font in use now */
 	float width(Font font) {
 		float digit = DIGIT.naturalWidth(font);
+		int generation = TextMeasures.generation();
+		if (font == measuredIn && digit == measuredDigit && generation == measuredAt) {
+			return measuredWidth;
+		}
 		float total = 0f;
 		for (int i = 0; i < characters.size(); i++) {
 			total += digits.get(i) ? digit : characters.get(i).naturalWidth(font);
 		}
+		measuredIn = font;
+		measuredDigit = digit;
+		measuredWidth = total;
+		measuredAt = generation;
 		return total;
 	}
 

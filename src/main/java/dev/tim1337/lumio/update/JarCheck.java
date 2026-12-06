@@ -45,8 +45,14 @@ final class JarCheck {
 		return SwapHelper.sha256(file);
 	}
 
-	/** @return why the file must not be used, or null when it fits */
+	/** @return why the file must not be used, or null when it fits: {@link #fileProblem}, then {@link #modProblem(Path, Expected)} */
 	static String problem(Path file, GitHubRelease.Asset asset, Expected expected) {
+		String problem = fileProblem(file, asset);
+		return problem != null ? problem : modProblem(file, expected);
+	}
+
+	/** @return why the file is not the release's (its size and SHA-256 as GitHub lists them), or null when it is; the file is not opened as a jar */
+	static String fileProblem(Path file, GitHubRelease.Asset asset) {
 		try {
 			if (Files.size(file) != asset.size()) {
 				return "the file's size is not the release's";
@@ -55,9 +61,15 @@ final class JarCheck {
 			if (listed.isEmpty()) {
 				return "the release lists no checksum";
 			}
-			if (!listed.equals(sha256(file))) {
-				return "the checksum does not match";
-			}
+			return listed.equals(sha256(file)) ? null : "the checksum does not match";
+		} catch (IOException | RuntimeException e) {
+			return "the file could not be read";
+		}
+	}
+
+	/** @return why the jar's mod file does not fit, or null when it does; only for a file whose signature was checked */
+	static String modProblem(Path file, Expected expected) {
+		try {
 			return modProblem(readModFile(file), expected);
 		} catch (IOException | RuntimeException e) {
 			return "the file could not be read";

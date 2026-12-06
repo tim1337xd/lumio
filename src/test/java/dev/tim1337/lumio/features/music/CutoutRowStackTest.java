@@ -52,7 +52,7 @@ class CutoutRowStackTest {
 		for (int line = 0; line < rowsPerLine.length; line++) {
 			int from = firstOf[line];
 			int last = from + rowsPerLine[line] - 1;
-			bottom = CutoutRowStack.placeLine(tops, heights, fits, repeatOf, from, last, bottom, ROOM);
+			bottom = CutoutRowStack.placeLine(tops, heights, fits, repeatOf, 0, from, last, bottom, Math.max(0f, bottom - ROOM));
 			for (int row = from; row <= last; row++) {
 				if (repeatOf[row] < 0) {
 					roomBottom = Math.max(roomBottom, tops[row] + fits[row]);

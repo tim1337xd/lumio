@@ -56,6 +56,15 @@ class ChatRulesTest {
 	}
 
 	@Test
+	void aClearedChatStartsCountingAgain() {
+		ChatRules.Repeats<String> repeats = new ChatRules.Repeats<>(TEN_MINUTES, 100);
+		repeats.note("a", 17, 0L, "the line with (x17)");
+		repeats.clear();
+		assertEquals(1, repeats.count("a", 1_000L), "after a clear the same message is a first one again");
+		assertNull(repeats.replaced("a", 1_000L), "and replaces no line, as none is shown");
+	}
+
+	@Test
 	void theTenMinutesCountFromTheLastRepeat() {
 		ChatRules.Repeats<String> repeats = new ChatRules.Repeats<>(TEN_MINUTES, 100);
 		repeats.note("a", 1, 0L, "one");
@@ -152,5 +161,28 @@ class ChatRulesTest {
 		assertNull(ChatRules.link("no link here. really"));
 		assertEquals("https://hypixel.net/x", ChatRules.openable("hypixel.net/x"));
 		assertEquals("http://a.org", ChatRules.openable("http://a.org"));
+	}
+
+	@Test
+	void aLinkOpensOnlyAsAWebAddressAndOnlyWithTheGamesWebLinksOn() {
+		assertEquals("https://hypixel.net/x", ChatRules.linkTarget("see hypixel.net/x", true));
+		assertNull(ChatRules.linkTarget("see hypixel.net/x", false), "the game's Web Links option is off: nothing opens, as in the game's chat");
+		assertNull(ChatRules.linkTarget("no link here", true));
+		assertNull(ChatRules.linkTarget("file:///etc/x", true));
+		assertNull(ChatRules.linkTarget("javascript:alert(1)", true));
+		for (String target : new String[]{ChatRules.linkTarget("http://a.org/b", true), ChatRules.linkTarget("www.a.org", true)}) {
+			assertTrue(target.startsWith("http://") || target.startsWith("https://"), target);
+		}
+	}
+
+	@Test
+	void findingALinkTakesNoLongOnALongLine() {
+		// a long run of short words and dashes made the search try again from every place
+		String line = "a-".repeat(20_000);
+		long start = System.nanoTime();
+		assertNull(ChatRules.link(line));
+		long millis = (System.nanoTime() - start) / 1_000_000;
+		assertTrue(millis < 100, "took " + millis + " ms");
+		assertArrayEquals(new int[]{2, 15}, ChatRules.link("a hypixel.net/x"));
 	}
 }

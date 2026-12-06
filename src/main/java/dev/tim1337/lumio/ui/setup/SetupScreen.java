@@ -11,7 +11,6 @@ import dev.tim1337.lumio.config.FeatureManager;
 
 import dev.tim1337.lumio.render.MenuWorld;
 import dev.tim1337.lumio.render.ScreenFade;
-import dev.tim1337.lumio.ui.Glass;
 import dev.tim1337.lumio.ui.HudStyle;
 import dev.tim1337.lumio.ui.MacTitleScreen;
 import dev.tim1337.lumio.ui.MenuBackground;
@@ -19,8 +18,8 @@ import dev.tim1337.lumio.ui.Palette;
 import dev.tim1337.lumio.ui.ScreenFit;
 import dev.tim1337.lumio.ui.Toasts;
 import dev.tim1337.lumio.ui.Ui;
-import dev.tim1337.lumio.ui.UiGlow;
 import dev.tim1337.lumio.ui.UiSounds;
+import dev.tim1337.lumio.ui.WindowFrame;
 
 import dev.tim1337.lumio.ui.title.StartupTransition;
 
@@ -100,6 +99,8 @@ public class SetupScreen extends Screen {
 	private final Screen parent;
 	/** Whether only the part of an add-on installed later shows: the "How you play" step alone, without the steps around it. */
 	private final boolean addonOnly;
+	/** Whether this is the very first start, with no settings yet: only then does the look step make every color follow the menu again. */
+	final boolean firstStart;
 	final SetupChoices choices;
 	private final ScreenFit fit = new ScreenFit();
 	private final SetupKit kit = new SetupKit();
@@ -130,7 +131,9 @@ public class SetupScreen extends Screen {
 		super(Component.literal("Lumio"));
 		this.parent = parent;
 		this.addonOnly = addonOnly;
-		this.choices = addonOnly ? SetupChoices.addonPart() : again ? SetupChoices.current() : SetupChoices.fresh();
+		// a player with settings already (the setup left halfway, or its marker deleted) starts from them: finishing never switches off what they have
+		this.firstStart = !addonOnly && !again && dev.tim1337.lumio.config.FeatureManager.freshInstall();
+		this.choices = addonOnly ? SetupChoices.addonPart() : firstStart ? SetupChoices.fresh() : SetupChoices.current();
 		this.steps = new SetupStep[]{null, new MenuStep(this), new LookStep(this), new PlayStep(this), new MusicStep(this), new ReadyStep(this)};
 		if (addonOnly) {
 			step = PLAY;
@@ -178,6 +181,20 @@ public class SetupScreen extends Screen {
 			dev.tim1337.lumio.ui.WhatsNewScreen.firstStart();
 			client.setScreenAndShow(new SetupScreen(screen, false));
 		}
+	}
+
+	/**
+	 * @return whether the intro is over: finished before or just now, not showing, and nothing of it still to open (at the main menu the tick has
+	 *         decided; in a world it never opens)
+	 */
+	public static boolean over(Minecraft client) {
+		if (client.gui.screen() instanceof SetupScreen) {
+			return false;
+		}
+		if (setupDone == null) {
+			setupDone = Files.exists(ModFiles.file(MARKER));
+		}
+		return setupDone && (opened || client.level != null);
 	}
 
 	/** With the setup finished before: an add-on the player has not seen in it shows its part once, as soon as the main menu is there. */
@@ -455,12 +472,7 @@ public class SetupScreen extends Screen {
 		int w = windowWidth();
 		int h = WINDOW_HEIGHT;
 		Palette palette = ui.palette;
-		if (palette.glass()) {
-			Glass.body(ui, x, y, w, h, Radius.XXL, alpha, true, UiGlow.Target.MENU);
-			Glass.edges(ui, x, y, w, h, Radius.XXL, alpha, true, UiGlow.Target.MENU);
-		} else {
-			HudStyle.panel(ui, x, y, w, h, Radius.XXL, HudStyle.opacity() * alpha, UiGlow.Target.MENU, alpha);
-		}
+		WindowFrame.surface(ui, x, y, w, h, Radius.XXL, alpha);
 		Ui.setAlpha(alpha);
 		int line = Ui.withOpacity(palette.text(), 0.09f);
 		ui.fill(x + 1, y + HEADER, w - 2, 1, line);

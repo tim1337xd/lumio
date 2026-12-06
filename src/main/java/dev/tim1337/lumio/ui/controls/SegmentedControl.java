@@ -84,7 +84,9 @@ public final class SegmentedControl<E extends Enum<E>> extends Control {
 	@Override
 	public int inlineWidth(Ui ui, int available) {
 		measureTexts(ui);
-		return SegmentFit.wanted(available, SegmentFit.width(textWidths, INSET, PADDING), SegmentFit.width(textWidths, INSET, LEAST_PADDING),
+		// by even cells, as it is drawn and as measure decides whether it folds into its dropdown: by the texts' sum, uneven texts (All, Next,
+		// Nearest) asked for less than their cells need and folded with room to spare (2026-11-30)
+		return SegmentFit.wanted(available, SegmentFit.evenWidth(textWidths, INSET, PADDING), SegmentFit.evenWidth(textWidths, INSET, LEAST_PADDING),
 			dropdown.inlineWidth(ui, available));
 	}
 
@@ -98,21 +100,26 @@ public final class SegmentedControl<E extends Enum<E>> extends Control {
 		// even cells, every option centered in its own: a choice of four is the same box as one of three, with narrower cells
 		SegmentFit.evenEdges(x, width, textWidths.length, INSET, edges);
 		edgesKnown = true;
-		int selected = choices.indexOf(setting.get());
+		int selected = setting.chosenIndex();
 
 		ui.rounded(x, y, width, height, Radius.SM, ui.palette.control());
 		ui.ring(x, y, width, height, Radius.SM, 1, ui.palette.controlBorder());
 
-		if (!pillKnown) {
-			pillSpring.snap(selected);
-			pillKnown = true;
+		if (selected < 0) {
+			// none is chosen: a size between the steps
+			pillKnown = false;
+		} else {
+			if (!pillKnown) {
+				pillSpring.snap(selected);
+				pillKnown = true;
+			}
+			// the pill springs to the selected choice; a new selection mid-flight continues from its current position and velocity
+			pill = pillSpring.follow(ui, selected);
+			int from = Math.round(edgeAt(edges, pill, false));
+			int to = Math.round(edgeAt(edges, pill, true));
+			ui.shadow(from, y + 2, to - from, height - 4, Radius.SM, 2, 0.14f);
+			ui.rounded(from, y + 2, to - from, height - 4, Radius.SM, ui.palette.pill());
 		}
-		// the pill springs to the selected choice; a new selection mid-flight continues from its current position and velocity
-		pill = pillSpring.follow(ui, selected);
-		int from = Math.round(edgeAt(edges, pill, false));
-		int to = Math.round(edgeAt(edges, pill, true));
-		ui.shadow(from, y + 2, to - from, height - 4, Radius.SM, 2, 0.14f);
-		ui.rounded(from, y + 2, to - from, height - 4, Radius.SM, ui.palette.pill());
 
 		int middleY = y + height / 2;
 		for (int i = 0; i < choices.size(); i++) {
@@ -175,7 +182,7 @@ public final class SegmentedControl<E extends Enum<E>> extends Control {
 		// use the edges of the last frame, the only time they were measured with the font
 		for (int i = 0; edgesKnown && i < choices.size(); i++) {
 			if (mouseX < edges[i + 1]) {
-				if (choices.get(i) != setting.get() && !setting.unavailable(choices.get(i))) {
+				if ((choices.get(i) != setting.get() || setting.onlyNearest()) && !setting.unavailable(choices.get(i))) {
 					setting.set(choices.get(i));
 					UiSounds.tick((float) i / Math.max(1, choices.size() - 1));
 					onChanged.run();

@@ -1,5 +1,6 @@
 package dev.tim1337.lumio.features.visual.hud;
 
+import dev.tim1337.lumio.api.experimental.util.FeatureGuard;
 import dev.tim1337.lumio.render.WorldBackdrop;
 import dev.tim1337.lumio.api.experimental.ui.ExtraStatusBar;
 import dev.tim1337.lumio.api.experimental.ui.SpeedStatusBar;
@@ -479,24 +480,31 @@ public class StatusBarsHudFeature extends Feature {
 		return List.of(slots[Kind.HEALTH.ordinal()], slots[Kind.FOOD.ordinal()], slots[Kind.AIR.ordinal()], slots[Kind.XP.ordinal()]);
 	}
 
+	/** The bars stand in for the game's, so these are back when the bars fail, and what stands on the bars comes down again. */
+	public final FeatureGuard guard = FeatureGuard.of(id()).wholly().letGo(() -> HudStack.setBarsTop(Float.NaN));
+
+	private boolean hidesVanilla() {
+		return isEnabled() && !guard.off() && hideVanilla.get();
+	}
+
 	/** @return whether the vanilla health and food bars are hidden */
 	public boolean hidesVanillaHealthFood() {
-		return isEnabled() && hideVanilla.get();
+		return hidesVanilla();
 	}
 
 	/** @return whether the vanilla armor bar is hidden: the armor is the defense pill in the health bar */
 	public boolean hidesVanillaArmor() {
-		return isEnabled() && hideVanilla.get();
+		return hidesVanilla();
 	}
 
 	/** @return whether the vanilla experience number and bar are hidden */
 	public boolean hidesVanillaXp() {
-		return isEnabled() && hideVanilla.get();
+		return hidesVanilla();
 	}
 
 	/** @return whether the vanilla air bubbles are hidden */
 	public boolean hidesVanillaAir() {
-		return isEnabled() && hideVanilla.get() && showAir.get();
+		return hidesVanilla() && showAir.get();
 	}
 
 	/**
@@ -1868,14 +1876,19 @@ public class StatusBarsHudFeature extends Feature {
 		}
 
 		@Override
-		public void hudReset() {
+		public void hudResetPosition() {
 			x.reset();
 			y.reset();
-			scale.reset();
-			freeWidth.reset();
 			stack.reset();
 			sideLeft.reset();
 			sideRight.reset();
+		}
+
+		@Override
+		public void hudReset() {
+			hudResetPosition();
+			scale.reset();
+			freeWidth.reset();
 			sideWidth.reset();
 		}
 	}

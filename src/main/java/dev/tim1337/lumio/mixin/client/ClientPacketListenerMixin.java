@@ -5,6 +5,7 @@ import dev.tim1337.lumio.addon.Addons;
 import dev.tim1337.lumio.api.ChatListener;
 import dev.tim1337.lumio.api.experimental.util.Guard;
 import dev.tim1337.lumio.api.experimental.util.ServerParticles;
+import dev.tim1337.lumio.api.experimental.util.ServerSounds;
 import dev.tim1337.lumio.api.experimental.util.ServerTicks;
 import dev.tim1337.lumio.command.ModCommands;
 import dev.tim1337.lumio.features.visual.hud.InfoBarFeature;
@@ -109,13 +110,22 @@ public abstract class ClientPacketListenerMixin {
 	private void lumio$serverParticles(net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket packet, CallbackInfo ci) {
 		if (ServerParticles.listened()) {
 			//#if 26.3
-			//$ boolean hidden = ServerParticles.received(packet.particle(), packet.x(), packet.y(), packet.z(), packet.count());
+			//$ boolean hidden = ServerParticles.received(packet.particle(), packet.x(), packet.y(), packet.z(), packet.xDist(), packet.yDist(), packet.zDist(), packet.xMaxSpeed(), packet.count());
 			//#else
-			boolean hidden = ServerParticles.received(packet.getParticle(), packet.getX(), packet.getY(), packet.getZ(), packet.getCount());
+			boolean hidden = ServerParticles.received(packet.getParticle(), packet.getX(), packet.getY(), packet.getZ(), packet.getXDist(), packet.getYDist(),
+				packet.getZDist(), packet.getMaxSpeed(), packet.getCount());
 			//#endif
 			if (hidden) {
 				ci.cancel();
 			}
+		}
+	}
+
+	/** The server's sounds at a place for add-ons ({@link ServerSounds}), once per packet: after the hand-off to the game's thread; skipped without a listener. */
+	@Inject(method = "handleSoundEvent", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V", shift = At.Shift.AFTER))
+	private void lumio$serverSounds(net.minecraft.network.protocol.game.ClientboundSoundPacket packet, CallbackInfo ci) {
+		if (ServerSounds.listened()) {
+			ServerSounds.received(packet.getSound().getRegisteredName(), packet.getX(), packet.getY(), packet.getZ(), packet.getVolume(), packet.getPitch());
 		}
 	}
 

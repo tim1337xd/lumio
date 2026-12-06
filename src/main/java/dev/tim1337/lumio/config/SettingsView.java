@@ -1,6 +1,7 @@
 package dev.tim1337.lumio.config;
 
 import dev.tim1337.lumio.api.setting.AddonSetting;
+import dev.tim1337.lumio.config.setting.MultiSelectSetting;
 import dev.tim1337.lumio.config.setting.Setting;
 
 import com.google.gson.JsonObject;
@@ -51,6 +52,34 @@ public final class SettingsView extends Feature {
 		return this;
 	}
 
+	private boolean fullWidth;
+
+	/** Gives it the whole width: the preview of the page it was opened from, which it has nothing to do with, does not stand beside it. */
+	public SettingsView fullWidth() {
+		fullWidth = true;
+		return this;
+	}
+
+	public boolean isFullWidth() {
+		return fullWidth;
+	}
+
+	private boolean footer = true;
+
+	/**
+	 * Leaves out the settings footer ("All at their defaults" and its Reset) in its window, for one whose rows are no settings (Reset numbers): its
+	 * Reset would reset nothing there.
+	 */
+	public SettingsView withoutFooter() {
+		footer = false;
+		return this;
+	}
+
+	/** @return whether its window has the settings footer, as settings windows have */
+	public boolean hasFooter() {
+		return footer;
+	}
+
 	@Override
 	public boolean isSheet() {
 		return sheet;
@@ -68,7 +97,25 @@ public final class SettingsView extends Feature {
 
 	@Override
 	public String sectionOf(Setting<?> setting) {
-		return groups.get(setting);
+		return groups.get(rowOf(setting));
+	}
+
+	/** @return whether a setting is on the page, as a row or as one of a row's chips */
+	public boolean shows(Setting<?> setting) {
+		return rowOf(setting) != null;
+	}
+
+	/** @return the row that shows a setting: its own, or the chips it is one of; null when it is not on the page */
+	private Setting<?> rowOf(Setting<?> setting) {
+		if (groups.containsKey(setting)) {
+			return setting;
+		}
+		for (Setting<?> row : shown) {
+			if (row instanceof MultiSelectSetting chips && chips.options().contains(setting)) {
+				return row;
+			}
+		}
+		return null;
 	}
 
 	@Override

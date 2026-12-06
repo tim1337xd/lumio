@@ -27,15 +27,21 @@ import dev.tim1337.lumio.api.feature.AddonFeature;
 import dev.tim1337.lumio.api.feature.AddonPage;
 import dev.tim1337.lumio.api.feature.AddonPanel;
 import dev.tim1337.lumio.api.setting.SettingFactory;
+import dev.tim1337.lumio.config.AddonUpgrades;
 import dev.tim1337.lumio.config.Feature;
+import dev.tim1337.lumio.menu.FeatureListFeature;
+import dev.tim1337.lumio.menu.ReportLinks;
 import dev.tim1337.lumio.config.FeatureManager;
 import dev.tim1337.lumio.ui.EditableHud;
+
+import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -111,6 +117,12 @@ final class AddonCollector {
 		Addons.huds = Collections.unmodifiableMap(new LinkedHashMap<>(huds));
 	}
 
+	/** @return the issues page the add-on's mod names in its fabric.mod.json ({@code contact.issues}), or null */
+	private static String issuesPage(String addonId) {
+		return net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(addonId)
+			.flatMap(mod -> mod.getMetadata().getContact().get("issues")).orElse(null);
+	}
+
 	private int nextIndex() {
 		if (insertAt < 0) {
 			insertAt = FeatureManager.features().indexOf(ModFeatures.INTERFACE) + 1;
@@ -173,15 +185,28 @@ final class AddonCollector {
 		}
 
 		@Override
+		public void registerSettingsUpgrade(String name, Consumer<JsonObject> step) {
+			stage(() -> AddonUpgrades.register(info.id(), name, step));
+		}
+
+		@Override
 		public void registerPage(AddonPage page) {
 			if (!(page instanceof Feature)) {
 				throw new IllegalArgumentException("Not a page made with AddonPage.create: " + page.id());
 			}
 			stage(() -> {
 				FeatureManager.registerAddonFeature(nextIndex(), ((Feature) page), info.id());
+				// its "Report a problem" leads to the add-on's own issues page, never Lumio's
+				String reports = ReportLinks.forPage(true, issuesPage(info.id()));
+				if (page instanceof FeatureListFeature list) {
+					list.reportTo(reports);
+				}
 				for (AddonPage sub : page.subPages()) {
 					if (sub instanceof Feature subPage) {
 						FeatureManager.registerAddonFeature(nextIndex(), subPage, info.id());
+					}
+					if (sub instanceof FeatureListFeature list) {
+						list.reportTo(reports);
 					}
 				}
 			});

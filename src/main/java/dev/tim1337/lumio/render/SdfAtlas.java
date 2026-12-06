@@ -6,9 +6,9 @@ import java.awt.font.FontRenderContext;
 import java.awt.font.GlyphVector;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+
+import it.unimi.dsi.fastutil.chars.Char2ObjectOpenHashMap;
 
 /**
  * A picture of the glyphs of a font as distances (multi-channel signed distance field, with the true distance in the fourth channel): from
@@ -46,14 +46,18 @@ public final class SdfAtlas {
 	/** The glyphs' size in the atlas (pixels per em) and the distance one half of the value covers, in pixels. */
 	public final int em;
 	public final int range;
-	private final Map<Character, Glyph> glyphs;
+	/** The same for the true distance in the fourth channel. */
+	public final int glowRange;
+	/** By character, without boxing: Plain text looks up every glyph it draws, every frame. */
+	private final Char2ObjectOpenHashMap<Glyph> glyphs;
 
-	private SdfAtlas(int width, int height, byte[] rgba, int em, int range, Map<Character, Glyph> glyphs) {
+	private SdfAtlas(int width, int height, byte[] rgba, int em, int range, int glowRange, Char2ObjectOpenHashMap<Glyph> glyphs) {
 		this.width = width;
 		this.height = height;
 		this.rgba = rgba;
 		this.em = em;
 		this.range = range;
+		this.glowRange = glowRange;
 		this.glyphs = glyphs;
 	}
 
@@ -80,12 +84,13 @@ public final class SdfAtlas {
 	 * @param chars the characters to put in
 	 * @param em    the glyphs' size in pixels per em
 	 * @param range half the distance the values span, in pixels
+	 * @param glowRange the same for the true distance, which a glow is made from: the room kept around a glyph
 	 * @param size  the atlas's width and height, in pixels
 	 */
-	public static SdfAtlas build(Font font, String chars, int em, int range, int size) {
+	public static SdfAtlas build(Font font, String chars, int em, int range, int glowRange, int size) {
 		Font sized = font.deriveFont((float) em);
 		byte[] rgba = new byte[size * size * 4];
-		Map<Character, Glyph> glyphs = new HashMap<>();
+		Char2ObjectOpenHashMap<Glyph> glyphs = new Char2ObjectOpenHashMap<>();
 		int x = 0;
 		int y = 0;
 		int rowHeight = 0;
@@ -103,10 +108,10 @@ public final class SdfAtlas {
 				glyphs.put(c, new Glyph(0, 0, 0, 0, 0, 0, 0, 0, advance));
 				continue;
 			}
-			int left = (int) Math.floor(bounds.getMinX()) - range;
-			int top = (int) Math.floor(bounds.getMinY()) - range;
-			int w = (int) Math.ceil(bounds.getMaxX()) + range - left;
-			int h = (int) Math.ceil(bounds.getMaxY()) + range - top;
+			int left = (int) Math.floor(bounds.getMinX()) - glowRange;
+			int top = (int) Math.floor(bounds.getMinY()) - glowRange;
+			int w = (int) Math.ceil(bounds.getMaxX()) + glowRange - left;
+			int h = (int) Math.ceil(bounds.getMaxY()) + glowRange - top;
 			if (x + w > size) {
 				x = 0;
 				y += rowHeight + 1;
@@ -117,16 +122,16 @@ public final class SdfAtlas {
 			}
 			Shape moved = AffineTransform.getTranslateInstance(-left, -top).createTransformedShape(outline);
 			List<List<SdfEdges.Edge>> contours = SdfEdges.contours(moved);
-			fill(rgba, size, x, y, w, h, contours, moved, range, info);
+			fill(rgba, size, x, y, w, h, contours, moved, range, glowRange, info);
 			glyphs.put(c, new Glyph(left / (float) em, top / (float) em, (left + w) / (float) em, (top + h) / (float) em, x, y, w, h, advance));
 			x += w + 1;
 			rowHeight = Math.max(rowHeight, h);
 		}
-		return new SdfAtlas(size, size, rgba, em, range, glyphs);
+		return new SdfAtlas(size, size, rgba, em, range, glowRange, glyphs);
 	}
 
 	/** Fills a glyph's cell: per pixel the three channels' distances and the true one. */
-	private static void fill(byte[] rgba, int size, int cellX, int cellY, int w, int h, List<List<SdfEdges.Edge>> contours, Shape shape, int range,
+	private static void fill(byte[] rgba, int size, int cellX, int cellY, int w, int h, List<List<SdfEdges.Edge>> contours, Shape shape, int range, int glowRange,
 							 double[] info) {
 		// the edges' own sides are the right way round when the nearest edge agrees with the outline's inside: the font may wind either way
 		int agree = 0;
@@ -195,7 +200,7 @@ public final class SdfAtlas {
 				rgba[at] = encode(r, range);
 				rgba[at + 1] = encode(g, range);
 				rgba[at + 2] = encode(b, range);
-				rgba[at + 3] = encode(truth, range);
+				rgba[at + 3] = encode(truth, glowRange);
 			}
 		}
 	}
@@ -208,6 +213,6 @@ public final class SdfAtlas {
 	/** @return a stored value as a distance in the atlas's pixels: inside positive */
 	public double distance(int x, int y, int channel) {
 		int value = rgba[(y * width + x) * 4 + channel] & 0xFF;
-		return (value / 255.0 - 0.5) * 2.0 * range;
+		return (value / 255.0 - 0.5) * 2.0 * (channel == 3 ? glowRange : range);
 	}
 }

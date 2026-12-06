@@ -4,6 +4,7 @@ import dev.tim1337.lumio.api.experimental.draw.Draw;
 import dev.tim1337.lumio.api.experimental.draw.Radius;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
 import dev.tim1337.lumio.api.experimental.draw.TextScale;
+import dev.tim1337.lumio.api.experimental.draw.WorldLabel;
 import dev.tim1337.lumio.api.experimental.waypoint.WaypointLook;
 import dev.tim1337.lumio.api.experimental.waypoint.WaypointStyle;
 import dev.tim1337.lumio.config.setting.Setting;
@@ -12,6 +13,7 @@ import dev.tim1337.lumio.ui.Ui;
 
 import com.google.gson.JsonElement;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -70,6 +72,8 @@ final class WaypointLookPreviewSetting extends Setting<Void> {
 		private static final int FAR_RGB = SystemColors.BLUE_RGB;
 
 		private final WaypointLookSettings look;
+		/** Where the label of the point being drawn stands, as a world label's place. */
+		private final float[] place = new float[WorldLabel.PLACE_VALUES];
 
 		Preview(WaypointLookSettings look) {
 			this.look = look;
@@ -132,7 +136,11 @@ final class WaypointLookPreviewSetting extends Setting<Void> {
 			if (shownName.isEmpty() && shownDistance.isEmpty() && !style.iconLabel()) {
 				return;
 			}
-			float scale = style.labelScale(distance);
+			// as a label in the world: measured at its size and drawn there, in the pixel font at whole screen pixels per label pixel
+			place[WorldLabel.X] = centerX;
+			place[WorldLabel.SIZE] = WorldLabel.fontSize(style.labelScale(distance), Minecraft.getInstance().getWindow().getGuiScale() * Draw.zoom());
+			place[WorldLabel.FADE] = 1f;
+			float zoomBefore = WorldLabel.measuring(place);
 			float labelWidth;
 			int labelHeight;
 			if (style.iconLabel()) {
@@ -145,20 +153,19 @@ final class WaypointLookPreviewSetting extends Setting<Void> {
 				labelWidth = WaypointLook.plainLabelWidth(ui, shownName, shownDistance);
 				labelHeight = WaypointLook.plainLabelHeight();
 			}
+			WorldLabel.measured(zoomBefore);
 			// an icon label marks the point by itself, so it stands where the block would
 			float labelBottom = style.boxed() ? top - LABEL_GAP : floor - block / 2f;
-			var pose = ui.graphics().pose();
-			pose.pushMatrix();
-			pose.translate(centerX - labelWidth * scale / 2f, Math.max(y + 2, labelBottom - labelHeight * scale));
-			pose.scale(scale, scale);
-			if (style.iconLabel()) {
-				WaypointLook.iconLabel(ui, icon, shownName, shownDistance, rgb, WaypointLook.State.SHOWN, style.textShadow(), style.iconSize());
-			} else if (style.textBackground()) {
-				WaypointLook.label(ui, number, shownName, shownDistance, rgb, WaypointLook.State.SHOWN);
-			} else {
-				WaypointLook.plainLabel(ui, shownName, shownDistance, WaypointLook.State.SHOWN, style.textShadow());
-			}
-			pose.popMatrix();
+			place[WorldLabel.Y] = Math.max(y + 2 + labelHeight * place[WorldLabel.SIZE], labelBottom);
+			WorldLabel.draw(ui.graphics(), place, labelWidth, labelHeight, 1f, () -> {
+				if (style.iconLabel()) {
+					WaypointLook.iconLabel(ui, icon, shownName, shownDistance, rgb, WaypointLook.State.SHOWN, style.textShadow(), style.iconSize());
+				} else if (style.textBackground()) {
+					WaypointLook.label(ui, number, shownName, shownDistance, rgb, WaypointLook.State.SHOWN);
+				} else {
+					WaypointLook.plainLabel(ui, shownName, shownDistance, WaypointLook.State.SHOWN, style.textShadow());
+				}
+			});
 		}
 	}
 }

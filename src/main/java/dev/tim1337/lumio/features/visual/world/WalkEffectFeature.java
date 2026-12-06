@@ -83,7 +83,6 @@ public class WalkEffectFeature extends Feature {
 	private final FloatSetting intensity = add(new FloatSetting("intensity", Component.literal("Strength"), 0.7f, 0.1f, 1f, 2), "General");
 	private final EnumSetting<Trigger> trigger = add(new EnumSetting<>("trigger", Component.literal("Shows on"), Trigger.BOTH, Trigger::displayName, EnumSetting.Style.SEGMENTED), "General");
 	private final BooleanSetting sprintOnly = add(new BooleanSetting("sprint_only", Component.literal("Sprint only"), false), "General");
-	private final BooleanSetting glow = add(new BooleanSetting("glow", Component.literal("Bright at night"), true), "General", null);
 
 	private final List<Wave> waves = new ArrayList<>();
 	private double lastX;
@@ -205,7 +204,7 @@ public class WalkEffectFeature extends Feature {
 						for (int layer = 0; layer < 4; layer++) {
 							float step = layer / 3f;
 							WalkParticle ring = new WalkParticle(level, player.getX(), player.getY() + 0.02 + layer * 0.002, player.getZ(), AmbienceParticles.sprite("ring"), true,
-								0.3f, end * (1f - 0.07f * layer), 0.9f * intensity.get() * opacity() * calm * (1f - 0.22f * step), 24 + i * 8, 4, glow.get(), 0, 0, 0)
+								0.3f, end * (1f - 0.07f * layer), 0.9f * intensity.get() * opacity() * calm * (1f - 0.22f * step), 24 + i * 8, 4, true, 0, 0, 0)
 								.lift((0.05f + 0.09f * layer) * Math.min(power, 1.6f));
 							tint(ring, 0.25f * step);
 							client.particleEngine.add(ring);
@@ -222,7 +221,7 @@ public class WalkEffectFeature extends Feature {
 					double distance = 0.7 + random.nextDouble() * 1.7 * Math.min(power, 1.5);
 					float size = 0.13f + random.nextFloat() * 0.1f;
 					WalkParticle spark = new WalkParticle(level, player.getX() + Math.cos(angle) * distance, player.getY() + 0.05 + random.nextDouble() * 0.35, player.getZ() + Math.sin(angle) * distance,
-						AmbienceParticles.sprite("spark"), false, size, size * 0.3f, Math.min(1f, intensity.get() * 1.5f) * opacity(), 34 + random.nextInt(24), 5, glow.get(),
+						AmbienceParticles.sprite("spark"), false, size, size * 0.3f, Math.min(1f, intensity.get() * 1.5f) * opacity(), 34 + random.nextInt(24), 5, true,
 						0.022 + random.nextDouble() * 0.028, Math.cos(angle) * 0.003, Math.sin(angle) * 0.003);
 					tint(spark, 0.72f);
 					client.particleEngine.add(spark);
@@ -289,7 +288,7 @@ public class WalkEffectFeature extends Feature {
 			return;
 		}
 		WalkParticle particle = new WalkParticle(level, tile.x() + 0.5, tile.top() + 0.015, tile.z() + 0.5, AmbienceParticles.sprite("tile"), true,
-			0.5f, 0.5f, 0.9f * intensity.get() * opacity() * tile.strength() * Math.min(1.5f, power), 20, 4, glow.get(), 0, 0, 0);
+			0.5f, 0.5f, 0.9f * intensity.get() * opacity() * tile.strength() * Math.min(1.5f, power), 20, 4, true, 0, 0, 0);
 		tint(particle);
 		Minecraft.getInstance().particleEngine.add(particle);
 	}

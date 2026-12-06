@@ -340,6 +340,51 @@ public final class GlassPanes {
 	 */
 	public record Style(int tint, float tintAlpha, float blur, float refraction, float dispersion, float edgeLight, float shadowSpread, float shadow,
 						float glowSpread, float glow, int lineRgb, float thickness, int accentRgb, float lit, int flags, float flowShare) {
+		/** How many styles {@link #of} remembers; a power of two. */
+		private static final int SLOTS = 32;
+		private static final Style[] MADE = new Style[SLOTS];
+
+		/**
+		 * @return a style with these values: the one made before with exactly the same values where it is still remembered, else a new one.
+		 *         Every glass panel asks for its style every frame, mostly the same; a style is immutable, so panes may share it. A slot per hash
+		 *         of all the values, replaced on a miss, so it never holds more than {@link #SLOTS}. Render thread only.
+		 */
+		public static Style of(int tint, float tintAlpha, float blur, float refraction, float dispersion, float edgeLight, float shadowSpread,
+							   float shadow, float glowSpread, float glow, int lineRgb, float thickness, int accentRgb, float lit, int flags, float flowShare) {
+			int hash = tint;
+			hash = hash * 31 + Float.floatToIntBits(tintAlpha);
+			hash = hash * 31 + Float.floatToIntBits(blur);
+			hash = hash * 31 + Float.floatToIntBits(refraction);
+			hash = hash * 31 + Float.floatToIntBits(dispersion);
+			hash = hash * 31 + Float.floatToIntBits(edgeLight);
+			hash = hash * 31 + Float.floatToIntBits(shadowSpread);
+			hash = hash * 31 + Float.floatToIntBits(shadow);
+			hash = hash * 31 + Float.floatToIntBits(glowSpread);
+			hash = hash * 31 + Float.floatToIntBits(glow);
+			hash = hash * 31 + lineRgb;
+			hash = hash * 31 + Float.floatToIntBits(thickness);
+			hash = hash * 31 + accentRgb;
+			hash = hash * 31 + Float.floatToIntBits(lit);
+			hash = hash * 31 + flags;
+			hash = hash * 31 + Float.floatToIntBits(flowShare);
+			int slot = (hash ^ hash >>> 16) & SLOTS - 1;
+			Style made = MADE[slot];
+			if (made != null && made.tint == tint && same(made.tintAlpha, tintAlpha) && same(made.blur, blur) && same(made.refraction, refraction)
+				&& same(made.dispersion, dispersion) && same(made.edgeLight, edgeLight) && same(made.shadowSpread, shadowSpread) && same(made.shadow, shadow)
+				&& same(made.glowSpread, glowSpread) && same(made.glow, glow) && made.lineRgb == lineRgb && same(made.thickness, thickness)
+				&& made.accentRgb == accentRgb && same(made.lit, lit) && made.flags == flags && same(made.flowShare, flowShare)) {
+				return made;
+			}
+			made = new Style(tint, tintAlpha, blur, refraction, dispersion, edgeLight, shadowSpread, shadow, glowSpread, glow, lineRgb, thickness, accentRgb,
+				lit, flags, flowShare);
+			MADE[slot] = made;
+			return made;
+		}
+
+		/** @return whether two values are the same as a record compares them (bit for bit, so 0 and -0 differ) */
+		private static boolean same(float a, float b) {
+			return Float.floatToIntBits(a) == Float.floatToIntBits(b);
+		}
 	}
 
 	/** The saturation of what is seen through glass by default, as a setting from 0 to 1; the shader has the factor it stands for. */

@@ -11,11 +11,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What the "What is new" window shows, worked out without the game: a tab per mod with a changelog (Lumio first, then the add-ons; no tab row
  * with Lumio alone); released versions only in a release build (a development build also shows "In development"); a version newer
- * than the one last seen of its mod is new, and a tab with a new version has a dot. Plain logic, unit tested.
+ * than the one last seen of its mod is new, and a tab with a new version or a note for this player has a dot. Plain logic, unit tested.
  */
 public final class WhatsNew {
 	private static final DateTimeFormatter SHOWN_DATE = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
@@ -30,6 +31,8 @@ public final class WhatsNew {
 
 	private final List<Mod> mods;
 	private final Map<String, String> seen;
+	/** The mods with a note for this player waiting on their tab ({@code WhatsNewNotes}). */
+	private final Set<String> noted;
 
 	/**
 	 * @param mods         Lumio first, then the add-ons with a readable changelog
@@ -37,6 +40,13 @@ public final class WhatsNew {
 	 * @param releaseBuild whether this is a release build: "In development" is then left out
 	 */
 	public WhatsNew(List<Mod> mods, Map<String, String> seen, boolean releaseBuild) {
+		this(mods, seen, releaseBuild, Set.of());
+	}
+
+	/**
+	 * @param noted the ids of the mods with a note waiting on their tab: such a tab has its dot, and the window opens on it
+	 */
+	public WhatsNew(List<Mod> mods, Map<String, String> seen, boolean releaseBuild, Set<String> noted) {
 		List<Mod> shown = new ArrayList<>();
 		for (Mod mod : mods) {
 			List<Release> releases = mod.releases().stream().filter(release -> !releaseBuild || !release.inDevelopment()).toList();
@@ -46,6 +56,7 @@ public final class WhatsNew {
 		}
 		this.mods = List.copyOf(shown);
 		this.seen = Map.copyOf(seen);
+		this.noted = Set.copyOf(noted);
 	}
 
 	/** @return the tabs: one per mod, by name, Lumio first; with Lumio alone the window shows no tab row */
@@ -70,9 +81,25 @@ public final class WhatsNew {
 		return items;
 	}
 
-	/** @return whether a tab has a version newer than the one last seen */
+	/** @return whether a tab has a version newer than the one last seen, or a note waiting */
 	public boolean hasNew(String tab) {
-		return items(tab).stream().anyMatch(Item::isNew);
+		return hasNote(tab) || items(tab).stream().anyMatch(Item::isNew);
+	}
+
+	/** @return whether a tab's mod has a note waiting for this player */
+	public boolean hasNote(String tab) {
+		return mods.stream().anyMatch(mod -> mod.name().equals(tab) && noted.contains(mod.id()));
+	}
+
+	/** @return the tab the window opens on: the first with a note waiting, else Lumio's */
+	public int openTab() {
+		List<String> tabs = tabs();
+		for (int i = 0; i < tabs.size(); i++) {
+			if (hasNote(tabs.get(i))) {
+				return i;
+			}
+		}
+		return 0;
 	}
 
 	/** @return the tab of the first mod with something new (Lumio before the add-ons), or null when nothing is new */

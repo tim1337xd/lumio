@@ -74,6 +74,23 @@ public final class ChatLayout {
 		return Math.max(LEAST_TEXT, contentRight(panelWidth) - textLeft(timeWidth, heads));
 	}
 
+	/**
+	 * @param wrap  the width rows may take, in the chat's own pixels
+	 * @param scale the chat text's scale
+	 * @return the width to tell the game, in GUI pixels: it wraps rows at that width divided by the scale, rounded down, which must never be more than the
+	 *     room (2026-11-29: rounded up, a row at text size 0.5 ended one pixel past the chat's edge)
+	 */
+	public static int gameWidth(int wrap, double scale) {
+		int width = (int) Math.floor(wrap * scale + ROUNDING);
+		while (width > 0 && Math.floor(width / scale) > wrap) {
+			width--;
+		}
+		return width;
+	}
+
+	/** Room for a product like 333 times 0.5 that floats make a hair smaller than the whole number it is. */
+	private static final double ROUNDING = 1e-6;
+
 	/** @return how wide a panel a line of a width needs, with its columns and the same padding as at any width */
 	public static int panelFor(int lineWidth, int timeWidth, boolean heads) {
 		return textLeft(timeWidth, heads) + lineWidth + PAD_RIGHT + ROW_INSET;
@@ -93,11 +110,6 @@ public final class ChatLayout {
 			return Hint.SUGGESTIONS;
 		}
 		return tabWidth <= room ? Hint.TAB : Hint.NONE;
-	}
-
-	/** @return where something is along an axis, kept on the screen; if it is larger than the screen, its start stays in view */
-	public static int keepOnScreen(int wanted, int size, int screen) {
-		return Math.max(SCREEN_MARGIN, Math.min(wanted, screen - SCREEN_MARGIN - size));
 	}
 
 	/** @return where a list of a height opens beside the input: above it, or below it if only that fits */

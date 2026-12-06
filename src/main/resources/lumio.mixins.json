@@ -4,6 +4,11 @@
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [],
 	"client": [
+		"render.FontManagerReloadMixin",
+		"render.TrueTypeDefinitionMixin",
+		"render.TrueTypeProviderMixin",
+		"render.SeeThroughSubmitMixin",
+		"render.CustomSubmitSortedMixin",
 		"accessor.AdvancementToastAccessor",
 		"accessor.GameModeBreakingAccessor",
 		"accessor.KeyMappingAccessor",
@@ -32,10 +37,10 @@
 		"gui.EditBoxMixin",
 		"gui.CheckboxMixin",
 		"gui.MenuTabButtonMixin",
-		"gui.AbstractWidgetMixin", "render.AvatarRendererMixin", "render.GuiRendererMixin", "world.CameraMixin", "render.EntityGlowMixin", "render.EntityOutlineMixin", "render.VisualFilterRenderMixin", "world.VisualFilterTickMixin", "world.VisualFilterBreakingMixin", "render.VisualFilterParticleMixin", "render.EntityTeamColorMixin", "accessor.ChatComponentAccessor", "accessor.CommandSuggestionsAccessor", "accessor.SuggestionsListAccessor", "accessor.HudAccessor", "gui.ToastManagerMixin", "chat.ChatComponentMixin", "chat.GuiMessageMixin", "chat.ChatHistoryMixin", "chat.ChatScreenMixin", "chat.CommandSuggestionsMixin", "world.CloudRendererMixin",
+		"gui.AbstractWidgetMixin", "render.AvatarRendererMixin", "render.GuiRendererMixin", "world.CameraMixin", "render.EntityGlowMixin", "render.EntityOutlineMixin", "render.OutlineFrameMixin", "render.OutlinePipelineMixin", "render.VisualFilterRenderMixin", "world.VisualFilterTickMixin", "world.VisualFilterBreakingMixin", "render.VisualFilterParticleMixin", "render.EntityTeamColorMixin", "accessor.ChatComponentAccessor", "accessor.CommandSuggestionsAccessor", "accessor.SuggestionsListAccessor", "accessor.HudAccessor", "gui.ToastManagerMixin", "chat.ChatComponentMixin", "chat.GuiMessageMixin", "chat.ChatHistoryMixin", "chat.ChatScreenMixin", "chat.CommandSuggestionsMixin", "world.CloudRendererMixin",
 		"client.ClientConfigurationPacketListenerMixin", "accessor.ClientCommonPacketListenerAccessor", "client.DownloadedPackSourceMixin", "accessor.DownloadedPackSourceAccessor", "client.ClientPacketListenerMixin", "gui.ConnectScreenMixin", "gui.DisconnectedScreenMixin", "hud.HudVignetteMixin", "client.SessionJoinProbeMixin", "render.GameRendererMixin", "render.ShaderManagerMixin", "gui.GenericWaitingScreenMixin", "gui.ProgressScreenMixin", "gui.FileFixerProgressScreenMixin", "render.GuiEntityRendererMixin", "accessor.GuiGraphicsExtractorAccessor", "gui.LevelLoadingScreenMixin",
 		"world.FogRendererMixin", "world.AtmosphericFogMixin", "gui.FramerateLimitTrackerMixin", "client.KeyboardHandlerMixin",
-		"gui.GuiMixin", "render.GuiRenderStateMixin", "hud.HudMixin",
+		"gui.GuiMixin", "render.GuiRenderStateMixin", "render.GuiRenderNodeMixin", "hud.HudMixin",
 		"gui.LoadingOverlayMixin", "client.MinecraftMixin", "render.LightmapExtractorMixin", "render.ScreenEffectRendererMixin", "client.MouseHandlerMixin",  "accessor.BossHealthOverlayAccessor",
 		"render.BlockBreakingMixin",
 		"render.ItemInHandRendererMixin",
@@ -48,7 +53,7 @@
 		"accessor.PlayerTabOverlayAccessor",
 		"gui.ScreenMixin",
 		"world.SkyRendererMixin", "world.LevelRendererCloudsMixin", "world.BiomeSkyColorMixin",
-		"client.WindowMixin", "client.KeyMappingMixin", "client.ClientCommonPacketListenerMixin"
+		"client.WindowMixin", "client.KeyMappingMixin", "client.OptionsKeysMixin", "client.ClientCommonPacketListenerMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

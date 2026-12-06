@@ -203,11 +203,11 @@ final class LyricBackdrop {
 			cutoutToMade = false;
 		}
 		if (!cutoutToMade) {
-			CutoutWords.tones(first, second, to.darkest, to.brightest, to.busy, to.wordContrast, to.smallContrast, cutoutTo, cutoutToDimmed);
+			CutoutWords.tones(first, second, to.brightest, to.busy, to.wordContrast, to.smallContrast, cutoutTo, cutoutToDimmed);
 			cutoutToMade = true;
 		}
 		if (!cutoutFromMade) {
-			CutoutWords.tones(first, second, from.darkest, from.brightest, from.busy, from.wordContrast, from.smallContrast, cutoutFrom, cutoutFromDimmed);
+			CutoutWords.tones(first, second, from.brightest, from.busy, from.wordContrast, from.smallContrast, cutoutFrom, cutoutFromDimmed);
 			cutoutFromMade = true;
 		}
 		mix(cutoutFrom, cutoutTo, out);
@@ -224,11 +224,11 @@ final class LyricBackdrop {
 			classicToMade = false;
 		}
 		if (!classicToMade) {
-			LyricTones.classic(text, color, tinted, to.darkest, to.brightest, to.busy, to.wordContrast, classicTo, classicToDimmed);
+			LyricTones.classic(text, color, tinted, to.brightest, to.busy, to.wordContrast, classicTo, classicToDimmed);
 			classicToMade = true;
 		}
 		if (!classicFromMade) {
-			LyricTones.classic(text, color, tinted, from.darkest, from.brightest, from.busy, from.wordContrast, classicFrom, classicFromDimmed);
+			LyricTones.classic(text, color, tinted, from.brightest, from.busy, from.wordContrast, classicFrom, classicFromDimmed);
 			classicFromMade = true;
 		}
 		mix(classicFrom, classicTo, out);

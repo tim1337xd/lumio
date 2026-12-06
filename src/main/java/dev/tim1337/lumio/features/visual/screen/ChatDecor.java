@@ -1,6 +1,7 @@
 package dev.tim1337.lumio.features.visual.screen;
 
 import dev.tim1337.lumio.ModFeatures;
+import dev.tim1337.lumio.api.experimental.util.ChatMarks;
 import dev.tim1337.lumio.features.visual.screen.chat.ChatScroll;
 import dev.tim1337.lumio.features.visual.screen.chat.ChatLayout;
 import dev.tim1337.lumio.features.visual.screen.chat.ChatRules;
@@ -22,6 +23,8 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.util.Mth;
+
+import java.util.List;
 
 /**
  * What the chat adds around the messages: its panel when it is open, a soft background behind lines that mention the player, the channel's stripe, the time, the sender's head, a line under
@@ -49,6 +52,10 @@ final class ChatDecor {
 	private static final float ACTION_RADIUS = 3f;
 	private static final int ACTION_TEXT_COLOR = 0xCCFFFFFF;
 	private static final float MENTION_OPACITY = 0.2f;
+	/** An add-on's marks: the accent behind a line, and the veil over a dimmed one. */
+	private static final float MARK_OPACITY = 0.35f;
+	private static final int DIM_COLOR = 0xFF101014;
+	private static final float DIM_OPACITY = 0.55f;
 	private static final float HOVER_OPACITY = 0.06f;
 	private static final float DARK_PANEL = 0.9f;
 	/** What the lines lie on while the chat is closed, faint and fading with them, so they read over a bright world. */
@@ -65,7 +72,7 @@ final class ChatDecor {
 	private static final int INPUT_RING = 0x88000000;
 	private static final int INPUT_PAD = 6;
 	/** The panel under the list of suggestions: how far it reaches around the entries, how opaque it is at least (it lies over the lines), and the selected row: the game's row height, its corners and how strong its mark is. */
-	private static final int SUGGESTIONS_PAD = 3;
+	static final int SUGGESTIONS_PAD = 3;
 	private static final float SUGGESTIONS_OPACITY = 0.92f;
 	private static final int SUGGESTION_ROW = CommandSuggestions.LINE_HEIGHT;
 	private static final float SELECTED_RADIUS = 3f;
@@ -148,6 +155,10 @@ final class ChatDecor {
 			if (info.mention()) {
 				ui.rounded(ChatLayout.ROW_INSET, top, rowWidth, height, ROW_RADIUS, Ui.withOpacity(ui.accent, MENTION_OPACITY * alpha));
 			}
+			if (info.mark() == ChatMarks.Mark.ACCENT) {
+				// an add-on's mark (the right answer of a riddle): the theme's accent behind the line, the line itself as sent
+				ui.rounded(ChatLayout.ROW_INSET, top, rowWidth, height, ROW_RADIUS, Ui.withOpacity(ui.accent, MARK_OPACITY * alpha));
+			}
 			if (index == under) {
 				ui.rounded(ChatLayout.ROW_INSET, top, rowWidth, height, ROW_RADIUS, Ui.withOpacity(0xFFFFFFFF, HOVER_OPACITY));
 			}
@@ -167,9 +178,7 @@ final class ChatDecor {
 		} finally {
 			HudStyle.setPanelTheme(null);
 		}
-		if (chat.barShown()) {
-			ui.fill(left + 1, top + ChatLayout.BAR - 1, width - 2, 1, Ui.withOpacity(0xFFFFFFFF, theme.lineOpacity(DIVIDER_OPACITY)));
-		}
+		ui.fill(left + 1, top + ChatLayout.BAR - 1, width - 2, 1, Ui.withOpacity(0xFFFFFFFF, theme.lineOpacity(DIVIDER_OPACITY)));
 	}
 
 	/** What the open chat lies on where it is over another HUD element, whatever its own background: dark enough to read the lines there. */
@@ -178,7 +187,9 @@ final class ChatDecor {
 	/** Gives the open chat a dark backing over every HUD element it lies on (those are dimmed meanwhile, see {@link HudUnderChat}), in the panel's shape. */
 	private void drawOverElements(Ui ui) {
 		int[] panel = chat.hudBounds();
-		for (EditableHud hud : ModFeatures.editableHuds()) {
+		List<EditableHud> huds = ModFeatures.editableHudsKept();
+		for (int i = 0; i < huds.size(); i++) {
+			EditableHud hud = huds.get(i);
 			int[] box = hud == chat || !hud.hudShown() ? null : hud.hudBounds();
 			if (!HudUnderChat.under(box, panel)) {
 				continue;
@@ -203,6 +214,10 @@ final class ChatDecor {
 		actionsLine = -1;
 		forLines(graphics, tick, open, (line, index, top, height, alpha, info) -> {
 			int textY = top + (height - FONT_HEIGHT) / 2;
+			if (info.mark() == ChatMarks.Mark.DIM) {
+				// an add-on's dimmed line (the wrong options of a riddle): a soft veil over its text, which stays as sent
+				ui.rounded(ChatLayout.ROW_INSET, top, panelWidth - 2 * ChatLayout.ROW_INSET, height, ROW_RADIUS, Ui.withOpacity(DIM_COLOR, DIM_OPACITY * alpha));
+			}
 			boolean first = index + 1 >= lines.size() || lines.get(index + 1).parent() != line.parent();
 			int stripe = chat.stripeColor(info);
 			if (stripe != 0) {
@@ -217,7 +232,7 @@ final class ChatDecor {
 			if (first && heads && info.sender() != null) {
 				drawHead(graphics, info, ChatLayout.headLeft(timeWidth), textY, alpha);
 			}
-			if (info.link() && chat.links()) {
+			if (info.link()) {
 				underlineLink(ui, font, line, textLeft + chat.rowLeft(line.content()), textY, alpha);
 			}
 			if (info.coords() != null && line.endOfEntry()) {

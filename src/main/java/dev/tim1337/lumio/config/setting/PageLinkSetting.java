@@ -15,6 +15,7 @@ public class PageLinkSetting extends Setting<Void> {
 	private final String text;
 	private final String bold;
 	private final Supplier<Feature> target;
+	private boolean quiet;
 
 	/**
 	 * @param text   the note; the part equal to {@code bold} is drawn in bold
@@ -28,6 +29,21 @@ public class PageLinkSetting extends Setting<Void> {
 		this.target = target;
 	}
 
+	/** @return a quiet line instead of the card: "Loot prices  ›  Profit trackers", all of it the link, for a page's "Elsewhere" group */
+	public static PageLinkSetting quiet(String key, String text, String target, Supplier<Feature> opens) {
+		PageLinkSetting link = new PageLinkSetting(key, text, target, opens);
+		link.quiet = true;
+		return link;
+	}
+
+	private boolean inCard;
+
+	/** Makes the quiet line a row of its group's card, for one that stands among other rows. */
+	public PageLinkSetting inCard() {
+		inCard = true;
+		return this;
+	}
+
 	@Override
 	public JsonElement save() {
 		return null;
@@ -39,6 +55,6 @@ public class PageLinkSetting extends Setting<Void> {
 
 	@Override
 	public Control createControl(Runnable onChanged) {
-		return new PageLinkControl(text, bold, "Open " + bold, target);
+		return quiet ? PageLinkControl.quiet(text, bold, target).inCard(inCard) : new PageLinkControl(text, bold, "Open " + bold, target);
 	}
 }

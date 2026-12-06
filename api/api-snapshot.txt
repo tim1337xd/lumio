@@ -1,5 +1,5 @@
 # The public add-on API of Lumio, written by ApiSnapshotTest; see API.md. Update it with ./gradlew test -PupdateApiSnapshot, never by hand.
-version 1.31.0
+version 1.38.0
 ActionBarParts: field static final int DEFENSE = 4
 ActionBarParts: field static final int FUEL = 128
 ActionBarParts: field static final int HEALTH = 1
@@ -28,6 +28,7 @@ AddonContext: method abstract void registerPage(dev.tim1337.lumio.api.feature.Ad
 AddonContext: method abstract void registerPlaceFeatures(dev.tim1337.lumio.api.PlaceFeatureProvider)
 AddonContext: method abstract void registerScoreboard(dev.tim1337.lumio.api.ScoreboardProvider)
 AddonContext: method abstract void registerScreenHooks(dev.tim1337.lumio.api.ScreenHooks)
+AddonContext: method abstract void registerSettingsUpgrade(java.lang.String, java.util.function.Consumer<com.google.gson.JsonObject>)
 AddonContext: method abstract void registerSetup(dev.tim1337.lumio.api.SetupProvider)
 AddonContext: method abstract void registerSimulator(dev.tim1337.lumio.api.HudSimulator)
 AddonContext: method abstract void registerStatusValues(dev.tim1337.lumio.api.StatusValueProvider)
@@ -358,6 +359,7 @@ feature.AddonFeature: constructor(java.lang.String, java.lang.String, java.lang.
 feature.AddonFeature: method boolean alwaysTabbed()
 feature.AddonFeature: method boolean hasPreview()
 feature.AddonFeature: method boolean isEnabled()
+feature.AddonFeature: method boolean neverTabbed()
 feature.AddonFeature: method boolean ownWindow()
 feature.AddonFeature: method com.google.gson.JsonObject save()
 feature.AddonFeature: method java.lang.String id()
@@ -390,7 +392,12 @@ feature.AddonPage: method abstract dev.tim1337.lumio.api.feature.AddonPage overv
 feature.AddonPage: method abstract dev.tim1337.lumio.api.feature.AddonPage page(java.lang.String, java.lang.String, int, java.lang.String, java.util.function.BooleanSupplier)
 feature.AddonPage: method abstract dev.tim1337.lumio.api.feature.AddonPage pageNote(java.lang.String, java.lang.String, java.lang.String)
 feature.AddonPage: method abstract java.util.List<? extends dev.tim1337.lumio.api.feature.AddonPage> subPages()
+feature.AddonPage: method default dev.tim1337.lumio.api.feature.AddonPage grouped(java.lang.String)
 feature.AddonPage: method default dev.tim1337.lumio.api.feature.AddonPage here(java.util.function.BooleanSupplier)
+feature.AddonPage: method default dev.tim1337.lumio.api.feature.AddonPage linkRow(java.lang.String, dev.tim1337.lumio.api.feature.AddonFeature, java.lang.String)
+feature.AddonPage: method default dev.tim1337.lumio.api.feature.AddonPage pageLead(java.lang.String, java.lang.String, dev.tim1337.lumio.api.setting.AddonSetting<?>[])
+feature.AddonPage: method default dev.tim1337.lumio.api.feature.AddonPage pageLink(java.lang.String, java.lang.String, java.lang.String)
+feature.AddonPage: method default dev.tim1337.lumio.api.feature.AddonPage reportRow(java.lang.String)
 feature.AddonPage: method default dev.tim1337.lumio.api.feature.AddonPage tabbed()
 feature.AddonPage: method default dev.tim1337.lumio.api.feature.AddonPage under(dev.tim1337.lumio.api.feature.AddonPage)
 feature.AddonPage: method default dev.tim1337.lumio.api.feature.AddonPage workInProgress(java.lang.String)
@@ -401,6 +408,11 @@ feature.AddonPanel$Anchor: field static final dev.tim1337.lumio.api.feature.Addo
 feature.AddonPanel$Anchor: field static final dev.tim1337.lumio.api.feature.AddonPanel$Anchor RIGHT
 feature.AddonPanel$Anchor: method static dev.tim1337.lumio.api.feature.AddonPanel$Anchor valueOf(java.lang.String)
 feature.AddonPanel$Anchor: method static dev.tim1337.lumio.api.feature.AddonPanel$Anchor[] values()
+feature.AddonPanel$Screen: enum
+feature.AddonPanel$Screen: field static final dev.tim1337.lumio.api.feature.AddonPanel$Screen MEDIUM
+feature.AddonPanel$Screen: field static final dev.tim1337.lumio.api.feature.AddonPanel$Screen SMALL
+feature.AddonPanel$Screen: method static dev.tim1337.lumio.api.feature.AddonPanel$Screen valueOf(java.lang.String)
+feature.AddonPanel$Screen: method static dev.tim1337.lumio.api.feature.AddonPanel$Screen[] values()
 feature.AddonPanel: abstract class : dev.tim1337.lumio.api.feature.AddonFeature
 feature.AddonPanel: constructor(java.lang.String, java.lang.String, java.lang.String, boolean, dev.tim1337.lumio.api.feature.AddonPanel$Anchor, boolean, float, float)
 feature.AddonPanel: method abstract int panelHeight()
@@ -423,10 +435,13 @@ feature.AddonPanel: method protected int accentArgb()
 feature.AddonPanel: method protected int cardWidth()
 feature.AddonPanel: method protected int contentTop()
 feature.AddonPanel: method protected int line(int)
+feature.AddonPanel: method protected void defaultPlaceOn(dev.tim1337.lumio.api.feature.AddonPanel$Screen, dev.tim1337.lumio.api.feature.AddonPanel$Anchor, boolean, float, float)
+feature.AddonPanel: method protected void defaultPlaceOn(dev.tim1337.lumio.api.feature.AddonPanel$Screen, dev.tim1337.lumio.api.feature.AddonPanel$Anchor, boolean, float, float, float)
 feature.AddonPanel: method protected void drawGlass(dev.tim1337.lumio.api.draw.Canvas, int, int, float)
 feature.AddonPanel: method protected void drawStack(net.minecraft.client.gui.GuiGraphicsExtractor, net.minecraft.client.Minecraft, net.minecraft.world.item.ItemStack, int, int, boolean)
 feature.AddonPanel: method protected void drawStack(net.minecraft.client.gui.GuiGraphicsExtractor, net.minecraft.client.Minecraft, net.minecraft.world.item.ItemStack, int, int, boolean, int, int, int, int)
 feature.AddonPanel: method protected void familyHeader(dev.tim1337.lumio.api.draw.Canvas, int, java.lang.String, int[], java.lang.String, java.lang.String, int, boolean)
+feature.AddonPanel: method protected void lookIn(java.lang.String)
 feature.AddonPanel: method protected void offerCardSize()
 feature.AddonPanel: method protected void offerHeader()
 feature.AddonPanel: method protected void offerNoBackground()
@@ -456,6 +471,7 @@ feature.SettingGroup: method java.util.List<? extends dev.tim1337.lumio.api.sett
 feature.SettingGroup: record
 setting.Action: interface : dev.tim1337.lumio.api.setting.AddonSetting<java.lang.Void>
 setting.Action: method abstract dev.tim1337.lumio.api.setting.Action confirm()
+setting.Action: method abstract dev.tim1337.lumio.api.setting.Action key(net.minecraft.client.KeyMapping, dev.tim1337.lumio.api.feature.KeyPlace)
 setting.AddonSetting: interface<T extends java.lang.Object> 
 setting.AddonSetting: method abstract T get()
 setting.AddonSetting: method abstract java.lang.String key()
@@ -506,17 +522,23 @@ setting.OrderedChoice: method abstract dev.tim1337.lumio.api.setting.OrderedChoi
 setting.OrderedChoice: method abstract java.util.List<java.lang.String> enabledInOrder()
 setting.OrderedChoice: method abstract java.util.List<java.lang.String> rows()
 setting.OrderedChoice: method abstract void insertBefore(java.lang.String, java.lang.String)
+setting.PreviewRow$Painter: interface
+setting.PreviewRow$Painter: method abstract void draw(dev.tim1337.lumio.api.draw.Canvas, int, int, int, int)
+setting.PreviewRow: interface : dev.tim1337.lumio.api.setting.AddonSetting<java.lang.Void>
 setting.SettingFactory: interface
 setting.SettingFactory: method abstract <E extends java.lang.Enum<E>> dev.tim1337.lumio.api.setting.Choice<E> choice(java.lang.String, net.minecraft.network.chat.Component, E, java.util.function.Function<E, net.minecraft.network.chat.Component>)
 setting.SettingFactory: method abstract <E extends java.lang.Enum<E>> dev.tim1337.lumio.api.setting.Choice<E> choice(java.lang.String, net.minecraft.network.chat.Component, E, java.util.function.Function<E, net.minecraft.network.chat.Component>, dev.tim1337.lumio.api.setting.Choice$Style)
+setting.SettingFactory: method abstract <E extends java.lang.Enum<E>> dev.tim1337.lumio.api.setting.Choice<E> choice(java.lang.String, net.minecraft.network.chat.Component, E, java.util.function.Function<E, net.minecraft.network.chat.Component>, dev.tim1337.lumio.api.setting.Choice$Style, java.util.List<E>)
 setting.SettingFactory: method abstract <E extends java.lang.Enum<E>> dev.tim1337.lumio.api.setting.Choice<E> derivedChoice(java.lang.String, net.minecraft.network.chat.Component, E, java.util.function.Function<E, net.minecraft.network.chat.Component>, dev.tim1337.lumio.api.setting.Choice$Style, java.util.function.Supplier<E>, java.util.function.Consumer<E>)
 setting.SettingFactory: method abstract dev.tim1337.lumio.api.setting.Action action(java.lang.String, net.minecraft.network.chat.Component, net.minecraft.network.chat.Component, boolean, java.lang.Runnable)
 setting.SettingFactory: method abstract dev.tim1337.lumio.api.setting.ColorChoice color(java.lang.String, net.minecraft.network.chat.Component, int)
 setting.SettingFactory: method abstract dev.tim1337.lumio.api.setting.InfoLine info(java.lang.String, net.minecraft.network.chat.Component, java.util.function.Supplier<java.lang.String>)
 setting.SettingFactory: method abstract dev.tim1337.lumio.api.setting.MultiToggle multi(java.lang.String, net.minecraft.network.chat.Component, java.util.List<? extends dev.tim1337.lumio.api.setting.Toggle>)
 setting.SettingFactory: method abstract dev.tim1337.lumio.api.setting.OrderedChoice ordered(java.lang.String, net.minecraft.network.chat.Component, java.util.List<dev.tim1337.lumio.api.setting.OrderedChoice$Entry>)
+setting.SettingFactory: method abstract dev.tim1337.lumio.api.setting.PreviewRow preview(java.lang.String, net.minecraft.network.chat.Component, int, dev.tim1337.lumio.api.setting.PreviewRow$Painter)
 setting.SettingFactory: method abstract dev.tim1337.lumio.api.setting.Slider slider(java.lang.String, net.minecraft.network.chat.Component, float, float, float, int)
 setting.SettingFactory: method abstract dev.tim1337.lumio.api.setting.TextInput text(java.lang.String, net.minecraft.network.chat.Component, java.lang.String, boolean)
+setting.SettingFactory: method abstract dev.tim1337.lumio.api.setting.Toggle derivedToggle(java.lang.String, net.minecraft.network.chat.Component, java.util.function.BooleanSupplier, java.util.function.Consumer<java.lang.Boolean>)
 setting.SettingFactory: method abstract dev.tim1337.lumio.api.setting.Toggle toggle(java.lang.String, net.minecraft.network.chat.Component, boolean)
 setting.SettingFactory: method abstract dev.tim1337.lumio.api.setting.Toggle toggle(java.lang.String, net.minecraft.network.chat.Component, boolean, dev.tim1337.lumio.api.setting.Toggle$Style)
 setting.Slider: interface : dev.tim1337.lumio.api.setting.AddonSetting<java.lang.Float>

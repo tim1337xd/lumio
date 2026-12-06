@@ -56,6 +56,14 @@ class LyricSpotsTest {
 		return ask;
 	}
 
+	/** The same looking up: the horizon well below the crosshair, sky down to it. */
+	private static LyricSpots.Ask skyward(LyricSpots.Mode mode) {
+		LyricSpots.Ask ask = outdoors(mode);
+		fill(ask, 0, 5, 0, COLUMNS - 1, FAR, true);
+		ask.horizonY = -1.0 / 3.0;
+		return ask;
+	}
+
 	/** A hall: walls all around at a depth, nothing of the sky. */
 	private static LyricSpots.Ask room(LyricSpots.Mode mode, float depth) {
 		LyricSpots.Ask ask = view(mode);
@@ -86,7 +94,7 @@ class LyricSpotsTest {
 	@Test
 	void theOrderIsSkyThenAnOpenSpotThenTheWall() {
 		LyricSpots.Spot spot = new LyricSpots.Spot();
-		assertTrue(LyricSpots.choose(outdoors(LyricSpots.Mode.AUTO), spot));
+		assertTrue(LyricSpots.choose(skyward(LyricSpots.Mode.AUTO), spot));
 		assertEquals(LyricSpots.Kind.SKY, spot.kind);
 		assertEquals(LyricSpots.SKY_BLOCKS, spot.distance, 1e-9, "one distance in the sky, whatever the render distance");
 
@@ -99,8 +107,7 @@ class LyricSpotsTest {
 		assertEquals(5.0 - LyricSpots.WALL_GAP_BLOCKS, spot.distance, 1e-6, "a block before the surface");
 		assertTrue(spot.y > 0.0 && Math.abs(spot.x) > 0.2, "off to the side and above, not at the crosshair: " + spot.x + " " + spot.y);
 
-		assertTrue(LyricSpots.choose(room(LyricSpots.Mode.AUTO, 1.5f), spot));
-		assertEquals(LyricSpots.WALL_LEAST_BLOCKS, spot.distance, 1e-9, "never nearer than three blocks");
+		assertFalse(LyricSpots.choose(room(LyricSpots.Mode.AUTO, 2.5f), spot), "a wall so near that the block would be nearer than two blocks: nowhere, never in it");
 	}
 
 	@Test
@@ -110,10 +117,15 @@ class LyricSpotsTest {
 		assertEquals(LyricSpots.Kind.OPEN, spot.kind, "Around stands near also outdoors");
 		assertTrue(spot.distance >= LyricSpots.OPEN_LEAST_BLOCKS && spot.distance <= LyricSpots.OPEN_MOST_BLOCKS, "between 8 and 48 blocks: " + spot.distance);
 
-		assertTrue(LyricSpots.choose(outdoors(LyricSpots.Mode.SKY), spot));
+		assertTrue(LyricSpots.choose(skyward(LyricSpots.Mode.SKY), spot));
 		assertEquals(LyricSpots.Kind.SKY, spot.kind);
-		assertFalse(LyricSpots.choose(room(LyricSpots.Mode.SKY, 30f), spot), "Sky without sky in view: nothing in the world");
-		assertEquals(LyricSpots.Kind.NONE, spot.kind);
+		// Sky without sky in view falls back as Around does (lyrics are always shown somewhere), and its next choice tries the sky again
+		LyricSpots.Ask skyInRoom = room(LyricSpots.Mode.SKY, 30f);
+		LyricSpots.Spot around = new LyricSpots.Spot();
+		assertTrue(LyricSpots.choose(room(LyricSpots.Mode.AROUND, 30f), around));
+		assertTrue(LyricSpots.choose(skyInRoom, spot), "Sky without sky in view: an open spot or a wall, as Around");
+		assertEquals(around.kind, spot.kind);
+		assertEquals(LyricSpots.Mode.SKY, skyInRoom.mode, "the mode is kept for the next line");
 		assertTrue(LyricSpots.choose(room(LyricSpots.Mode.AROUND, 4f), spot));
 		assertEquals(LyricSpots.Kind.WALL, spot.kind);
 	}
@@ -134,8 +146,8 @@ class LyricSpotsTest {
 				continue;
 			}
 			double nearest = nearestUnder(ask, spot);
-			// far scenery may be drawn over; anything nearer than that must lie behind the block
-			assertTrue(nearest >= Math.min(spot.distance, LyricSpots.DRAWN_OVER_BLOCKS) - 1e-6, "seed " + seed + ": " + spot.kind + " at " + spot.distance + " with a block at " + nearest);
+			// everything in its area lies behind the block
+			assertTrue(nearest >= spot.distance - 1e-6, "seed " + seed + ": " + spot.kind + " at " + spot.distance + " with a block at " + nearest);
 		}
 	}
 
@@ -163,7 +175,7 @@ class LyricSpotsTest {
 		LyricSpots.Spot spot = new LyricSpots.Spot();
 		for (int seed = 0; seed < 300; seed++) {
 			java.util.Random random = new java.util.Random(seed);
-			LyricSpots.Ask ask = seed % 3 == 0 ? room(LyricSpots.Mode.AUTO, 1.5f + random.nextFloat() * 40f) : outdoors(LyricSpots.Mode.values()[seed % 3]);
+			LyricSpots.Ask ask = seed % 3 == 0 ? room(LyricSpots.Mode.AUTO, 3.5f + random.nextFloat() * 40f) : outdoors(LyricSpots.Mode.values()[seed % 3]);
 			for (int k = 0; k < 4; k++) {
 				int c = random.nextInt(COLUMNS - 3);
 				int r = random.nextInt(ROWS - 3);
@@ -184,12 +196,12 @@ class LyricSpotsTest {
 	@Test
 	void aTightViewShowsFewerRowsRatherThanMoveIntoTheZone() {
 		// at a wall the zone is large: beside it there is room for a few rows only
-		LyricSpots.Ask ask = room(LyricSpots.Mode.AUTO, 2f);
+		LyricSpots.Ask ask = room(LyricSpots.Mode.AUTO, 3.2f);
 		ask.rowHeight = 0.2;
 		ask.wantedRows = 6;
 		LyricSpots.Spot spot = new LyricSpots.Spot();
 		assertTrue(LyricSpots.choose(ask, spot));
-		assertEquals(LyricSpots.QUIET_MOST, spot.quiet, 1e-6f);
+		assertEquals(LyricSpots.quietZone(3.2), spot.quiet, 1e-6f);
 		assertTrue(spot.rows < 6 || fromCrosshair(ask, spot) >= spot.quiet, "fewer rows or outside the zone");
 		assertTrue(fromCrosshair(ask, spot) >= spot.quiet - 1e-9);
 		// no room for a single row: nothing is shown
@@ -229,16 +241,14 @@ class LyricSpotsTest {
 		assertTrue(LyricSpots.choose(tunnel, spot));
 		assertEquals(LyricSpots.Kind.OPEN, spot.kind);
 		assertTrue(spot.x < 0.0 && spot.distance >= 30.0, "ahead and far: " + spot.x + ", " + spot.distance);
-		// walking along a narrow tunnel, only walls in the block's area: it stands far along the way, where the walk hardly changes its size,
-		// rather than three blocks ahead, where it would be passed before its line is sung
-		LyricSpots.Ask narrow = room(LyricSpots.Mode.AUTO, 2.5f);
+		// walking along a narrow tunnel, only walls in the block's area: it never stands in them, nor so near that the player walks through it at once
+		LyricSpots.Ask narrow = room(LyricSpots.Mode.AUTO, 3.5f);
 		assertTrue(LyricSpots.choose(narrow, spot));
-		assertEquals(LyricSpots.WALL_LEAST_BLOCKS, spot.distance, 1e-9, "standing: before the wall");
+		assertEquals(2.5, spot.distance, 1e-6, "standing: before the wall");
 		narrow.moving = true;
 		narrow.aheadBlocks = 72.0;
-		assertTrue(LyricSpots.choose(narrow, spot));
-		assertEquals(LyricSpots.Kind.WALL, spot.kind);
-		assertEquals(72.0, spot.distance, 1e-9, "moving: six times the way of the line away");
+		narrow.leastBlocks = 4.3;
+		assertFalse(LyricSpots.choose(narrow, spot), "walking: nowhere, the screen shows it");
 	}
 
 	@Test
@@ -281,9 +291,9 @@ class LyricSpotsTest {
 		LyricSpots.Ask ask = view(LyricSpots.Mode.SKY);
 		fill(ask, 0, ROWS - 1, 0, COLUMNS - 1, 40f, false);
 		fill(ask, 0, skyRows - 1, fromColumn, toColumn, FAR, true);
+		ask.horizonY = -0.5;
 		ask.wantedRows = 3;
 		ask.scales = LyricReach.autoScales(2, false);
-		ask.wholeInSky = true;
 		return ask;
 	}
 
@@ -306,10 +316,9 @@ class LyricSpotsTest {
 
 	@Test
 	void autoUsesNormalWithMuchOpenSky() {
-		LyricSpots.Ask ask = outdoors(LyricSpots.Mode.SKY);
+		LyricSpots.Ask ask = skyward(LyricSpots.Mode.SKY);
 		ask.wantedRows = 3;
 		ask.scales = LyricReach.autoScales(2, false);
-		ask.wholeInSky = true;
 		LyricSpots.Spot spot = new LyricSpots.Spot();
 		assertTrue(LyricSpots.choose(ask, spot));
 		assertEquals(1f, spot.scale, "a lot of open sky: Normal");

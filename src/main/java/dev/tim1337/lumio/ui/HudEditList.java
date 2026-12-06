@@ -287,6 +287,12 @@ final class HudEditList {
 		}
 		int id = hits.at(mouseX, mouseY);
 		searchFocused = id == SEARCH;
+		if (button == 1 && id >= ROW_ID && id < EYE_ID && rows.get(id - ROW_ID).hudShown()) {
+			// as a right-click on the element itself: also for one that lies off the screen, whose card has the way back
+			screen.pick(rows.get(id - ROW_ID));
+			screen.card.open(rows.get(id - ROW_ID));
+			return true;
+		}
 		if (button != 0) {
 			return true;
 		}

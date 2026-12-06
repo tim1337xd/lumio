@@ -1,3 +1,29 @@
+## 1.0.0-beta.3 | 2026-12-06
+> Third beta: a Plain HUD theme and keys on mouse buttons.
+# highlight
++ A new HUD theme, Plain: the panels' text only, over the game, each panel as wide as its text, sharp letters and icons with a dark outline that grows over a bright sky or snow
++ A note on Home when Minecraft 26.3 may crash while starting, with the launcher option that avoids it @home
++ Home has a button for Lumio on GitHub: it shows the address first and opens it in your browser only when you say so @home
++ Keys can be set to mouse buttons: middle click, Mouse 4, Mouse 5 and more, also together with Ctrl, Shift or Alt
+* Better performance: the menu's fonts take far less memory, and starting the game does less
+* Lyrics in the world: in the sky when you look up at it, else in free air or on screen, as bright everywhere; blocks can hide them, repeated lines light up again, a calm, even glow in both looks @music
+* With an inventory or chat open, the panels you can click come up bright while the mouse is over them, and the inventory still lies over them
+* Info bar: it holds still while its values change and nothing sticks out of it; the frame rate reads the limit, long song names scroll; long scoreboard lines shorten large amounts before they cut @info_bar
+* Waypoints: labels stay at their marker and hold still when you jump, a farther one fades where two meet; sharp in either font, all show through walls, shared look under All waypoints @waypoints
+* HUD elements keep the size and place you gave them, with better first ones at GUI scale 3 and 4; "Reset place" in the HUD editor and in Edit position of the notifications puts them back
+* Settings: every sheet is one list with sections, not tabs; fewer texts and names said twice; the search says where a setting is and opens it there; red buttons ask for a second click
+* Always on now: chat links and search, the main menu's song cover, ad-libs in brackets, a steady player list, walk effects bright at night; the cinematic camera keeps the edges bright
+* Safer by default: chat links follow the game's Web Links option; a config from someone else, or copied in by hand, asks before it turns on what sends or acts on your clicks; Spotify links ask first
+! Waypoints show through leaves, glass and water in front without crashing with improved transparency, and "+ Waypoint" shows on coordinates in public chat too @waypoints
+! Tooltips and outlines: a long tooltip keeps its place while you scroll and small touchpad turns count; outlines around mobs no longer flash or keep wrong colors (Vulkan)
+! Minecraft font: panels grow where their texts need the room, names in them have a clean shadow, the text above the hotbar is whole at small sizes, and Home's labels stay in their cards
+! Chat tabs: a message that comes while another tab is open is there when you open its own, and each tab keeps its own history; the repeat counter starts over after a clear
+! An error in one feature no longer closes the game: that feature stays off until the next start, and everything else keeps running; a server's resource pack is no longer loaded again after a lobby
+! A damaged file of waypoints, favorites, keys or settings is kept as a backup; keys you set are no longer lost after a game start without Lumio or its add-on; a key is no longer listed twice
+! The settings search only lists what it can open, and every result opens its setting, also on a sheet or a sub-page; a slider's value no longer runs into its track; What is new no longer cuts lines
+! The main menu's Song card switch works again: turned off, the music card is hidden; a click on a notice, the music player or a mouse keybind over an inventory never throws or clicks there @menus
+! Safer: chat, server texts, files, shared configs, music data and updates are checked more strictly, a loaded config keeps your layouts, and the debug log leaves out other players' names
+
 ## 1.0.0-beta.2 | 2026-11-25
 > ! Coming from Beta 1? Install this one by hand once: replace the old jar. From Beta 2 on, Lumio tells you about new versions itself.
 > Second beta: waypoints, a new way to show lyrics in the world, the Molten sky and verified updates.

@@ -8,7 +8,6 @@ import com.mojang.blaze3d.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 
@@ -48,14 +47,14 @@ public final class GameTextures {
 		"carrots_stage3", "potatoes_stage3", "dirt_path_top", "dirt_path_side", "torch", "oak_planks"
 	};
 
-	private final DynamicTexture texture;
+	private final PictureTexture texture;
 
 	private GameTextures() {
 		NativeImage sheet = new NativeImage(NativeImage.Format.RGBA, TILE * COLUMNS, TILE * ROWS, true);
 		for (int i = 0; i < NAMES.length; i++) {
 			copyTile(sheet, i, NAMES[i]);
 		}
-		texture = new DynamicTexture(() -> "Lumio menu world textures", sheet);
+		texture = new PictureTexture(() -> "Lumio menu world textures", sheet);
 		Minecraft.getInstance().getTextureManager().register(id, texture);
 		texture.upload();
 	}

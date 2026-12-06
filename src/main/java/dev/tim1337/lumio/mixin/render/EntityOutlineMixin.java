@@ -42,10 +42,13 @@ public abstract class EntityOutlineMixin {
 		return id.equals(ENTITY_OUTLINE_POST_CHAIN_ID) && HighlightOutlines.active() ? null : shaders.getPostChain(id, targets);
 	}
 
-	/** At the end of the world's render, while its projection is still set: the outline pass needs it to tell the world's distance from its depth. */
+	/**
+	 * At the end of the world's render, while its projection is still set: the outline pass needs it to tell the world's distance from its depth. Only in a
+	 * frame where the game drew its outline target anew: otherwise the target still holds an earlier frame's silhouettes, at that frame's places.
+	 */
 	@Inject(method = "render", at = @At("TAIL"))
 	private void lumio$drawOwnOutline(CallbackInfo ci) {
-		if (HighlightOutlines.active()) {
+		if (HighlightOutlines.drawsThisFrame()) {
 			HighlightOutlines.draw(entityOutlineTarget, Minecraft.getInstance().gameRenderer.mainRenderTarget());
 		}
 	}

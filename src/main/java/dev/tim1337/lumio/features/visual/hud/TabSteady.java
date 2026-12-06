@@ -11,8 +11,8 @@ import java.util.Map;
  * not jump on opening. Used for the players (steps of rows) and for the height of the info side. Plain numbers, so it is unit tested.
  */
 final class TabSteady {
-	/** The shrink delay that never shrinks while the list is open. */
-	static final long NEVER = -1L;
+	/** The amount is not below the next smaller step. */
+	private static final long NOT_BELOW = -1L;
 	private static final int MOST_PLACES = 64;
 	/** Within this many steps below the remembered size, the list opens at that size; further below, at the size that fits. */
 	static final int NEAR_STEPS = 2;
@@ -23,7 +23,7 @@ final class TabSteady {
 	private final Map<String, Integer> largest = new HashMap<>();
 	private String place = "";
 	private int reserved;
-	private long belowSince = NEVER;
+	private long belowSince = NOT_BELOW;
 
 	/** @param step the size of a step: a number of players, or of pixels */
 	TabSteady(int step) {
@@ -59,7 +59,7 @@ final class TabSteady {
 		int remembered = largest.getOrDefault(place, 0);
 		// the size it had there, unless far fewer are here now: a nearly empty place does not open with the room of a full one
 		reserved = remembered > needed && remembered - needed <= NEAR_STEPS * step ? remembered : needed;
-		belowSince = NEVER;
+		belowSince = NOT_BELOW;
 		remember();
 		return reserved;
 	}
@@ -69,7 +69,7 @@ final class TabSteady {
 	 *
 	 * @param amount      what is there now
 	 * @param nowMillis   the time
-	 * @param shrinkAfter how long the amount has to stay below the next smaller step before the room shrinks by one step; {@link #NEVER} for never
+	 * @param shrinkAfter how long the amount has to stay below the next smaller step before the room shrinks by one step
 	 * @return the room reserved
 	 */
 	int update(int amount, long nowMillis, long shrinkAfter) {
@@ -77,19 +77,19 @@ final class TabSteady {
 		if (needed > reserved) {
 			// it does not fit: grown at once, to the step that holds it
 			reserved = needed;
-			belowSince = NEVER;
+			belowSince = NOT_BELOW;
 			remember();
 		} else if (needed < reserved) {
-			if (belowSince == NEVER) {
+			if (belowSince == NOT_BELOW) {
 				belowSince = nowMillis;
-			} else if (shrinkAfter != NEVER && nowMillis - belowSince >= shrinkAfter) {
+			} else if (nowMillis - belowSince >= shrinkAfter) {
 				// one step at a time, and the wait starts again
 				reserved -= step;
 				belowSince = nowMillis;
 				largest.put(place, reserved);
 			}
 		} else {
-			belowSince = NEVER;
+			belowSince = NOT_BELOW;
 		}
 		return reserved;
 	}

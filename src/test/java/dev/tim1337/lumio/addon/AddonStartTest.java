@@ -5,7 +5,11 @@ import dev.tim1337.lumio.api.AddonInfo;
 import dev.tim1337.lumio.api.ChatListener;
 import dev.tim1337.lumio.api.LumioAddon;
 import dev.tim1337.lumio.api.feature.AddonFeature;
+import dev.tim1337.lumio.api.setting.Toggle;
 import dev.tim1337.lumio.config.FeatureManager;
+import dev.tim1337.lumio.config.setting.Setting;
+
+import net.minecraft.network.chat.Component;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +31,8 @@ class AddonStartTest {
 
 	/** A feature of a test add-on. */
 	private static final class TestFeature extends AddonFeature {
+		final Toggle row = add(settings().toggle("row", Component.literal("Row"), false), "Group", "What it does");
+
 		TestFeature() {
 			super("test_feature", "Test", "A feature of a test add-on.", true);
 		}
@@ -61,6 +67,16 @@ class AddonStartTest {
 		assertEquals(features, FeatureManager.features().size(), "its feature is not in the feature list");
 		assertNotNull(addon.feature, "the feature was made before the failure");
 		assertNull(Adapters.featureOf(addon.feature), "and is forgotten");
+	}
+
+	/** The menu's search reads the row's line and its search text: the usual line stays in it while the row shows another one. */
+	@Test
+	void aRowIsFoundByItsUsualDescriptionWhileItShowsAnother() {
+		Setting<?> row = (Setting<?>) new TestFeature().row;
+		assertEquals("What it does", row.description());
+		row.setDescription("Test is off");
+		assertEquals("Test is off", row.description());
+		assertEquals("What it does", row.searchText());
 	}
 
 	@Test

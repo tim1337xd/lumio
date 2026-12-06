@@ -1,5 +1,6 @@
 package dev.tim1337.lumio.ui;
 
+import dev.tim1337.lumio.api.experimental.util.FeatureGuard;
 import dev.tim1337.lumio.api.experimental.util.ScreenInput;
 import dev.tim1337.lumio.ModFeatures;
 
@@ -71,17 +72,19 @@ public final class MenuGear {
 		return mouseX >= place[0] && mouseX < place[0] + place[2] && mouseY >= place[1] && mouseY < place[1] + place[2];
 	}
 
+	private static final FeatureGuard GUARD = FeatureGuard.of("menu gear").wholly();
+
 	/** Adds the button to the screens that should have it when they open. */
 	public static void register() {
 		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
-			if (!wanted(screen)) {
+			if (GUARD.off() || !wanted(screen)) {
 				return;
 			}
 			int[] place = place(screen);
 			float[] hover = {0f};
 			long[] stamp = {System.nanoTime()};
 			boolean title = screen instanceof TitleScreen;
-			ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, partial) -> draw(graphics, place, title, mouseX, mouseY, hover, stamp));
+			ScreenEvents.afterExtract(screen).register(GUARD.screen((s, graphics, mouseX, mouseY, partial) -> draw(graphics, place, title, mouseX, mouseY, hover, stamp)));
 			ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
 				if (ScreenInput.button(event) == 0 && over(place, event.x(), event.y())) {
 					UiSounds.click();

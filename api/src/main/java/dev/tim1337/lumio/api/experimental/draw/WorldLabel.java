@@ -51,9 +51,44 @@ public final class WorldLabel {
 		if (ahead < NEAR) {
 			return false;
 		}
-		out[SIZE] = size(ahead, client.getWindow().getGuiScaledHeight(), client.options.fov().get()) * ownSize;
-		out[FADE] = fade(out[SIZE], client.getWindow().getGuiScale());
+		float size = size(ahead, client.getWindow().getGuiScaledHeight(), client.options.fov().get()) * ownSize;
+		out[FADE] = fade(size, client.getWindow().getGuiScale());
+		out[SIZE] = fontSize(size, client.getWindow().getGuiScale());
 		return out[FADE] >= SHOWN;
+	}
+
+	/**
+	 * @param size     how large a label's GUI pixel would be drawn, in GUI pixels
+	 * @param guiScale screen pixels per GUI pixel
+	 * @return the size for the font text is drawn in now: Lumio's font scales smoothly; the game's pixel font is sharp only at a whole number of
+	 *     screen pixels per label pixel, so its size steps to the nearest one, never below one. A label that sets its own size after
+	 *     {@link #place} passes it through this before it measures or places anything.
+	 */
+	public static float fontSize(float size, double guiScale) {
+		return Draw.pixelFont() ? wholeStep(size, guiScale) : size;
+	}
+
+	/** @return the size at the nearest whole number of screen pixels per label pixel, at least one */
+	static float wholeStep(float size, double guiScale) {
+		return (float) (Math.max(1, Math.round(size * guiScale)) / guiScale);
+	}
+
+	/**
+	 * Measures text as a label at this place draws it: from now until {@link #measured} the canvas measures at the label's size, as
+	 * {@link #draw} draws it (the font built for that size, the pixel font's whole-pixel size), so a width measured here is the drawn one. A width
+	 * measured outside differs, most in the pixel font, and the label would not be centered on its place.
+	 *
+	 * @return the zoom before, for {@link #measured}
+	 */
+	public static float measuring(float[] place) {
+		float before = Draw.zoom();
+		Draw.setZoom(before * place[SIZE]);
+		return before;
+	}
+
+	/** Ends {@link #measuring}: gives the zoom from before back. */
+	public static void measured(float zoomBefore) {
+		Draw.setZoom(zoomBefore);
 	}
 
 	/**
@@ -120,13 +155,19 @@ public final class WorldLabel {
 	public static void draw(GuiGraphicsExtractor graphics, float[] place, float width, float height, float opacity, Runnable content) {
 		var pose = graphics.pose();
 		pose.pushMatrix();
-		pose.translate(place[X], place[Y]);
-		pose.scale(place[SIZE], place[SIZE]);
-		pose.translate(-width / 2f, -height);
+		// screen pixels per unit of the pose: the GUI scale, times the menu's zoom where a label is drawn in a menu (a setting's preview)
+		double guiScale = Minecraft.getInstance().getWindow().getGuiScale() * Draw.zoom();
+		float size = fontSize(place[SIZE], guiScale);
+		// a label starts on a whole screen pixel, in either font: its letters take whole rows and columns of the font's texture, so they move by whole pixels
+		// anyway, and half way between two pixels they lose a row or a column ("109 m" without its top, 2026-12-04)
+		float left = wholePixel(place[X] - width * size / 2f, guiScale);
+		float top = wholePixel(place[Y] - height * size, guiScale);
+		pose.translate(left, top);
+		pose.scale(size, size);
 		float alphaBefore = Draw.alpha();
 		float zoomBefore = Draw.zoom();
 		Draw.setAlpha(alphaBefore * opacity * place[FADE]);
-		Draw.setZoom(zoomBefore * place[SIZE]);
+		Draw.setZoom(zoomBefore * size);
 		try {
 			content.run();
 		} finally {
@@ -134,5 +175,10 @@ public final class WorldLabel {
 			Draw.setAlpha(alphaBefore);
 			pose.popMatrix();
 		}
+	}
+
+	/** @return the place, in GUI pixels, moved to the nearest whole screen pixel */
+	static float wholePixel(float guiPixels, double guiScale) {
+		return (float) (Math.round(guiPixels * guiScale) / guiScale);
 	}
 }

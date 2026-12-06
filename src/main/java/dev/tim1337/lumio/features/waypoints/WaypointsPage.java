@@ -1,15 +1,12 @@
 package dev.tim1337.lumio.features.waypoints;
 
 import dev.tim1337.lumio.api.experimental.draw.Radius;
-import dev.tim1337.lumio.api.experimental.draw.SystemColors;
 import dev.tim1337.lumio.api.experimental.draw.TextScale;
 import dev.tim1337.lumio.api.experimental.util.ScreenInput;
 import dev.tim1337.lumio.api.experimental.waypoint.WaypointColors;
-import dev.tim1337.lumio.config.setting.KeySetting;
 import dev.tim1337.lumio.ui.Control;
 import dev.tim1337.lumio.ui.Ui;
 import dev.tim1337.lumio.ui.UiSounds;
-import dev.tim1337.lumio.ui.controls.KeyControl;
 import dev.tim1337.lumio.ui.controls.SwitchControl;
 
 import net.minecraft.client.Minecraft;
@@ -19,8 +16,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The Waypoints page, as one control that fills the page: the groups on the left (each with its count and switch, "New group", and the quick add
- * with its key at the bottom), and the shown group on the right: its name with where it is from, its switch, "···" and "+ Add point", and two
+ * The Waypoints page, as one control that fills the page: on the left All waypoints first (what is the same for every waypoint: look, chat, keys,
+ * {@link AllWaypointsView}), then the groups, each with its count and switch, and "New group"; on the right what is chosen there, a group shown with its name with where it is from, its switch, "···" and "+ Add point", and two
  * tabs: Points (a search, Restart at 1, the numbered points and the route as a map) and Settings (Where, Route and Look, {@link GroupSettingsCard}).
  */
 final class WaypointsPage extends Control {
@@ -29,7 +26,7 @@ final class WaypointsPage extends Control {
 	private static final int NEW_GROUP_HEIGHT = 22;
 	private static final int COLUMN_GAP = 10;
 	private static final int MIN_LEFT = 128;
-	private static final int MAX_LEFT = 175;
+	private static final int MAX_LEFT = 140;
 	private static final float LEFT_SHARE = 0.3f;
 	private static final int LABEL_ROOM = 14;
 	private static final int TITLE_ROOM = 30;
@@ -54,30 +51,21 @@ final class WaypointsPage extends Control {
 	private static final int TILE = 18;
 	private static final int ZOOM_BUTTON = 11;
 	private static final int BUTTON_HEIGHT = 18;
-	private static final int QUICK_ROW = 14;
-	private static final int KEY_CHIP = 30;
 	/** The groups' switches are drawn smaller than the menu's, as in a list. */
 	private static final float SWITCH_SCALE = 0.7f;
 	private static final int SWITCH_WIDTH = Math.round(SwitchControl.TRACK_WIDTH * SWITCH_SCALE);
 	private static final int SWITCH_HEIGHT = Math.round(SwitchControl.TRACK_HEIGHT * SWITCH_SCALE);
-	private static final String[][] QUICK_ADD = {
-		{"", "Key: place a point where you look"},
-		{"", "Route"},
-		{"Click", "In chat"},
-		{"Ctrl V", "Paste"}};
 	private static final String ADD_POINT = "+ Add point";
 	private static final String NO_WAYPOINTS = "No waypoints yet";
 	private static final String SAVE = "Save";
 	private static final int TEMP_ROW = 12;
-	/** The place key's row in the quick add list: its key field, and under it the small line of a conflict or of what the waiting field does. */
-	private static final int KEY_ROW = 24;
-	private static final int KEY_NOTE = 10;
-	private static final int KEY_LABEL = 11;
-	private static final String HOLD = "Hold ";
-	private static final String HOLD_UNSET = "Hold it";
+	private static final String ALL = "All waypoints";
+	private static final String ALL_SUB = "Look, chat, keys";
+	private static final String ALL_SUBTITLE = "For every waypoint, also add-ons'";
 
 	private final WaypointsFeature feature;
 	private final GroupSettingsCard card;
+	private final AllWaypointsView allView;
 	/** The tabs' places of the last layout; which tab is shown is the feature's ({@link WaypointsFeature#settingsTab}). */
 	private int tabsY;
 	private int pointsTabWidth;
@@ -99,6 +87,7 @@ final class WaypointsPage extends Control {
 	private final ImportView importView;
 	private final float[] switchPositions = new float[64];
 	private final float[] groupHovers = new float[64];
+	private float allHover;
 	// the layout of the last measure
 	private int leftWidth;
 	private int rightX;
@@ -115,18 +104,18 @@ final class WaypointsPage extends Control {
 	private int newGroupY;
 	/** Where the groups start: under the temporary waypoints, while there are any. */
 	private int groupsY;
+	/** Where the temporary waypoints start: under All waypoints. */
+	private int temporaryY;
 	private int addPointX;
 	private int groupMenuX;
-	/** The place key as a key field in the quick add list: the same key as in the feature's settings and in the list of all keys. */
-	private KeyControl placeField;
-	private KeySetting placeSetting;
 	private WaypointGroup laidOut;
 	private int screenWidth;
 	private int screenHeight;
 
 	WaypointsPage(WaypointsFeature feature) {
 		this.feature = feature;
-		this.card = new GroupSettingsCard(feature, menu);
+		this.card = new GroupSettingsCard(feature);
+		this.allView = new AllWaypointsView(feature);
 		this.importView = new ImportView(feature, menu, edit);
 	}
 
@@ -173,13 +162,17 @@ final class WaypointsPage extends Control {
 		rightX = x + leftWidth + COLUMN_GAP;
 		rightWidth = width - leftWidth - COLUMN_GAP;
 		int count = Math.min(groups().size(), switchPositions.length);
-		groupsY = y + temporaryHeight();
+		temporaryY = y + GROUP_HEIGHT + SECTION_GAP;
+		groupsY = temporaryY + temporaryHeight();
 		newGroupY = groupsY + LABEL_ROOM + count * (GROUP_HEIGHT + GROUP_GAP);
-		int leftHeight = newGroupY - y + NEW_GROUP_HEIGHT + SECTION_GAP * 2 + quickAddHeight();
+		int leftHeight = newGroupY - y + NEW_GROUP_HEIGHT;
 		WaypointGroup group = feature.selectedGroup();
 		laidOut = group;
 		int rightHeight = TITLE_ROOM;
-		if (group != null) {
+		if (feature.allShown()) {
+			contentY = y + TITLE_ROOM;
+			rightHeight = allView.measure(ui, rightX, contentY, rightWidth) + contentY - y;
+		} else if (group != null) {
 			tabsY = y + TITLE_ROOM;
 			contentY = tabsY + TAB_HEIGHT + TAB_GAP;
 			if (feature.settingsTab()) {
@@ -212,24 +205,6 @@ final class WaypointsPage extends Control {
 		return Math.max(leftHeight, rightHeight);
 	}
 
-	private static int quickAddHeight() {
-		return LABEL_ROOM + 2 * KEY_LABEL + KEY_ROW + KEY_NOTE + (QUICK_ADD.length - 1) * QUICK_ROW + 12;
-	}
-
-	/** @return the place key's field, made once: the key's setting is the one the feature's Keys group shows */
-	private KeyControl placeField() {
-		if (placeField == null) {
-			for (KeySetting key : KeySetting.all()) {
-				if (key.mapping() == feature.placing().placeKey()) {
-					placeSetting = key;
-					placeField = new KeyControl(key, () -> { });
-					break;
-				}
-			}
-		}
-		return placeField;
-	}
-
 	@Override
 	public void render(Ui ui, int mouseX, int mouseY) {
 		screenWidth = ui.graphics.guiWidth();
@@ -238,7 +213,7 @@ final class WaypointsPage extends Control {
 			// a group was added or taken away since the layout: the next frame lays it out again
 			return;
 		}
-		boolean menuOpen = menu.open() || card.openOverlay() != null;
+		boolean menuOpen = isOverlayOpen();
 		int hoverX = menuOpen ? -1 : mouseX;
 		int hoverY = menuOpen ? -1 : mouseY;
 		if (feature.importOpen()) {
@@ -252,10 +227,7 @@ final class WaypointsPage extends Control {
 	// ------------------------------------------------------------------------------------------------------ the groups
 
 	private void renderGroups(Ui ui, int mouseX, int mouseY) {
-		int points = 0;
-		for (WaypointGroup group : groups()) {
-			points += group.points().size();
-		}
+		renderAllEntry(ui, mouseX, mouseY);
 		renderTemporary(ui, mouseX, mouseY);
 		ui.sectionLabel("GROUPS", x + 2, groupsY + 1, ui.palette.textSecondary());
 		String total = String.valueOf(groups().size());
@@ -268,10 +240,10 @@ final class WaypointsPage extends Control {
 			int top = groupsY + LABEL_ROOM + i * (GROUP_HEIGHT + GROUP_GAP);
 			boolean over = mouseX >= x && mouseX < x + leftWidth && mouseY >= top && mouseY < top + GROUP_HEIGHT;
 			groupHovers[i] = ui.approach(groupHovers[i], over ? 1f : 0f, Ui.HOVER_RATE);
-			boolean chosen = group == selected;
+			boolean chosen = group == selected && !feature.allShown();
 			ui.rounded(x, top, leftWidth, GROUP_HEIGHT, Radius.MD, Ui.over(Ui.withOpacity(ui.palette.hover(), groupHovers[i] * 0.6f), ui.palette.card()));
 			ui.ring(x, top, leftWidth, GROUP_HEIGHT, Radius.MD, 1, chosen ? ui.accent : ui.palette.cardBorder());
-				int rgb = 0xFF000000 | group.rgb();
+			int rgb = 0xFF000000 | group.rgb();
 			// the group's color as a bar at its left
 			ui.rounded(x + 6, top + 6, 3, GROUP_HEIGHT - 12, Radius.XS, rgb);
 			int textX = x + 6 + 3 + 8;
@@ -300,7 +272,18 @@ final class WaypointsPage extends Control {
 		boolean overNew = mouseX >= x && mouseX < x + leftWidth && mouseY >= newGroupY && mouseY < newGroupY + NEW_GROUP_HEIGHT;
 		ui.dashedRounded(x, newGroupY, leftWidth, NEW_GROUP_HEIGHT, Radius.MD, Ui.withOpacity(ui.palette.textSecondary(), overNew ? 0.85f : 0.45f));
 		ui.textCentered("+  New group", x + leftWidth / 2, newGroupY + NEW_GROUP_HEIGHT / 2, overNew ? ui.palette.text() : ui.palette.textSecondary());
-		renderQuickAdd(ui, mouseX, mouseY);
+	}
+
+	/** All waypoints, pinned first in the list: the look, chat and keys of every waypoint. */
+	private void renderAllEntry(Ui ui, int mouseX, int mouseY) {
+		boolean over = mouseX >= x && mouseX < x + leftWidth && mouseY >= y && mouseY < y + GROUP_HEIGHT;
+		allHover = ui.approach(allHover, over ? 1f : 0f, Ui.HOVER_RATE);
+		ui.rounded(x, y, leftWidth, GROUP_HEIGHT, Radius.MD, Ui.over(Ui.withOpacity(ui.palette.hover(), allHover * 0.6f), ui.palette.card()));
+		ui.ring(x, y, leftWidth, GROUP_HEIGHT, Radius.MD, 1, feature.allShown() ? ui.accent : ui.palette.cardBorder());
+		ui.icon("sliders", x + 7, y + (GROUP_HEIGHT - 9) / 2, 9, ui.palette.textSecondary());
+		int textX = x + 6 + 3 + 8;
+		ui.textAtScaledBold(ui.fit(ALL, leftWidth - textX + x - 6), textX, y + 6, TextScale.BODY, ui.palette.text());
+		ui.textAtScaled(ui.fitScaled(ALL_SUB, leftWidth - textX + x - 6, TextScale.SMALL), textX, y + 18, TextScale.SMALL, ui.palette.textSecondary());
 	}
 
 	// ------------------------------------------------------------------------------------------------------ temporary waypoints
@@ -317,10 +300,10 @@ final class WaypointsPage extends Control {
 		if (temps.isEmpty()) {
 			return;
 		}
-		ui.sectionLabel("TEMPORARY", x + 2, y + 1, ui.palette.textSecondary());
+		ui.sectionLabel("TEMPORARY", x + 2, temporaryY + 1, ui.palette.textSecondary());
 		float saveWidth = ui.boldWidthScaled(SAVE, TextScale.SMALL);
 		for (int i = 0; i < temps.size(); i++) {
-			int top = y + LABEL_ROOM + i * TEMP_ROW;
+			int top = temporaryY + LABEL_ROOM + i * TEMP_ROW;
 			TemporaryWaypoints.Temp temp = temps.get(i);
 			ui.rounded(x + 2, top + 3, 6, 6, Radius.XS, 0xFF000000 | TemporaryWaypoints.RGB);
 			ui.textAtScaled(ui.fitScaled(temp.point().name(), leftWidth - saveWidth - 24, TextScale.SMALL), x + 12, top + 2, TextScale.SMALL,
@@ -334,7 +317,7 @@ final class WaypointsPage extends Control {
 	private boolean clickTemporary(double mouseX, double mouseY) {
 		List<TemporaryWaypoints.Temp> temps = feature.temporary();
 		for (int i = 0; i < temps.size(); i++) {
-			int top = y + LABEL_ROOM + i * TEMP_ROW;
+			int top = temporaryY + LABEL_ROOM + i * TEMP_ROW;
 			if (mouseY >= top && mouseY < top + TEMP_ROW) {
 				TemporaryWaypoints.Temp temp = temps.get(i);
 				List<WaypointMenu.Item> items = new ArrayList<>();
@@ -351,51 +334,16 @@ final class WaypointsPage extends Control {
 		return false;
 	}
 
-	/** The keys of the quick add in game, in a card at the bottom of the left column; the place key is set right here. */
-	private void renderQuickAdd(Ui ui, int mouseX, int mouseY) {
-		String placeKey = feature.placing().placeKeyName();
-		int height = quickAddHeight();
-		int top = Math.max(newGroupY + NEW_GROUP_HEIGHT + 2 * SECTION_GAP, y + this.height - height);
-		ui.rounded(x, top, leftWidth, height, Radius.MD, ui.palette.card());
-		ui.ring(x, top, leftWidth, height, Radius.MD, 1, ui.palette.cardBorder());
-		ui.sectionLabel("QUICK ADD", x + 8, top + 7, ui.palette.textSecondary());
-		int rowTop = top + LABEL_ROOM + 8;
-		KeyControl field = placeField();
-		if (field != null) {
-			// what the key does on lines of its own, wrapped: beside the field it would be cut in the narrow column
-			List<String> lines = ui.wrapScaled(QUICK_ADD[0][1], leftWidth - 16, TextScale.SMALL, 2);
-			for (String each : lines) {
-				ui.textAtScaled(each, x + 8, rowTop, TextScale.SMALL, ui.palette.textSecondary());
-				rowTop += KEY_LABEL - 1;
-			}
-			rowTop += 1;
-			field.place(ui, x + 8, rowTop, leftWidth - 16);
-			field.render(ui, mouseX, mouseY);
-			String note = placeSetting.description();
-			if (note != null) {
-				int color = placeSetting.quietNote() ? ui.palette.textSecondary()
-					: placeSetting.conflict() == KeySetting.Conflict.OWN ? 0xFF000000 | SystemColors.RED_TEXT_RGB : SystemColors.ORANGE;
-				ui.textAtScaled(ui.fitScaled(note, leftWidth - 16, TextScale.SMALL), x + 8, rowTop + KEY_ROW, TextScale.SMALL, color);
-			}
-		}
-		rowTop += KEY_ROW + KEY_NOTE;
-		for (int i = 1; i < QUICK_ADD.length; i++) {
-			int middle = rowTop + (i - 1) * QUICK_ROW + QUICK_ROW / 2;
-			// holding the place key records; while no key is set the chip says so without naming one
-			boolean unset = i == 1 && placeKey.isEmpty();
-			String key = unset ? HOLD_UNSET : i == 1 ? HOLD + placeKey : QUICK_ADD[i][0];
-			float keyWidth = ui.boldWidthScaled(key, TextScale.SMALL);
-			int chip = Math.max(KEY_CHIP, Math.round(keyWidth) + 8);
-			ui.rounded(x + 8, middle - 5, chip, 10, Radius.XS, ui.palette.control());
-			ui.textAtScaledBold(key, x + 8 + (chip - keyWidth) / 2f, middle - 3.5f, TextScale.SMALL, unset ? ui.palette.textSecondary() : ui.palette.text());
-			ui.textAtScaled(ui.fitScaled(QUICK_ADD[i][1], leftWidth - chip - 24, TextScale.SMALL), x + 8 + chip + 7, middle - 3.5f,
-				TextScale.SMALL, ui.palette.textSecondary());
-		}
-	}
-
 	// ------------------------------------------------------------------------------------------------------ the shown group
 
 	private void renderRight(Ui ui, int mouseX, int mouseY) {
+		if (feature.allShown()) {
+			float titleScale = ui.boldWidthScaled(ALL, TextScale.HEADING) <= rightWidth ? TextScale.HEADING : TextScale.BODY;
+			ui.textAtScaledBold(ALL, rightX, y + 1, titleScale, ui.palette.text());
+			ui.textAtScaled(ui.fitScaled(ALL_SUBTITLE, rightWidth, TextScale.SMALL), rightX, y + 16, TextScale.SMALL, ui.palette.textSecondary());
+			allView.render(ui, mouseX, mouseY);
+			return;
+		}
 		WaypointGroup group = laidOut;
 		if (group == null) {
 			// a heading wider than the column (the Minecraft font in a narrow window) is set at the body size
@@ -535,7 +483,9 @@ final class WaypointsPage extends Control {
 
 	@Override
 	public void renderOverlay(Ui ui, int mouseX, int mouseY) {
-		if (laidOut != null) {
+		if (feature.allShown()) {
+			allView.renderOverlay(ui, mouseX, mouseY);
+		} else if (laidOut != null) {
 			card.renderOverlay(ui, mouseX, mouseY);
 		}
 		menu.render(ui, mouseX, mouseY, screenWidth, screenHeight);
@@ -543,7 +493,7 @@ final class WaypointsPage extends Control {
 
 	@Override
 	public boolean isOverlayOpen() {
-		return menu.open() || card.openOverlay() != null;
+		return menu.open() || card.openOverlay() != null || allView.openOverlay() != null;
 	}
 
 	// ------------------------------------------------------------------------------------------------------ input
@@ -553,12 +503,13 @@ final class WaypointsPage extends Control {
 		if (menu.open()) {
 			return menu.click(mouseX, mouseY);
 		}
-		if (placeField != null && placeField.listening()) {
-			// while the place key's field waits, a mouse button is its key; a left click ends the waiting
-			placeField.mouseClicked(mouseX, mouseY, button);
+		Control waiting = allView.listening();
+		if (waiting != null) {
+			// while a key field waits, a mouse button is its key; a left click ends the waiting
+			waiting.mouseClicked(mouseX, mouseY, button);
 			return true;
 		}
-		Control overlay = card.openOverlay();
+		Control overlay = feature.allShown() ? allView.openOverlay() : card.openOverlay();
 		if (overlay != null) {
 			overlay.mouseClicked(mouseX, mouseY, button);
 			return true;
@@ -576,6 +527,9 @@ final class WaypointsPage extends Control {
 		}
 		if (mouseX < x + leftWidth) {
 			return clickGroups(mouseX, mouseY, button);
+		}
+		if (feature.allShown()) {
+			return allView.click(mouseX, mouseY, button);
 		}
 		WaypointGroup group = laidOut;
 		if (group == null) {
@@ -631,6 +585,13 @@ final class WaypointsPage extends Control {
 	}
 
 	private boolean clickGroups(double mouseX, double mouseY, int button) {
+		if (mouseY >= y && mouseY < y + GROUP_HEIGHT) {
+			if (button == ScreenInput.LEFT && !feature.allShown()) {
+				feature.showAll(true);
+				UiSounds.click();
+			}
+			return true;
+		}
 		if (clickTemporary(mouseX, mouseY)) {
 			return true;
 		}
@@ -657,10 +618,6 @@ final class WaypointsPage extends Control {
 				}
 				return true;
 			}
-		}
-		// the place key's field in the quick add list
-		if (placeField != null && placeField.mouseClicked(mouseX, mouseY, button)) {
-			return true;
 		}
 		if (mouseY >= newGroupY && mouseY < newGroupY + NEW_GROUP_HEIGHT) {
 			WaypointGroup group = feature.newGroup();
@@ -722,12 +679,19 @@ final class WaypointsPage extends Control {
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY) {
+		if (feature.allShown()) {
+			return allView.drag(mouseX, mouseY);
+		}
 		WaypointGroup group = laidOut;
 		return group != null && list.drag(group, mouseY);
 	}
 
 	@Override
 	public void mouseReleased(double mouseX, double mouseY) {
+		if (feature.allShown()) {
+			allView.release(mouseX, mouseY);
+			return;
+		}
 		WaypointGroup group = laidOut;
 		if (group != null && list.release(group)) {
 			list.highlight(-1);
@@ -737,8 +701,9 @@ final class WaypointsPage extends Control {
 
 	@Override
 	public boolean keyPressed(int key, int modifiers) {
-		if (placeField != null && placeField.listening()) {
-			return placeField.keyPressed(key, modifiers);
+		Control waiting = allView.listening();
+		if (waiting != null) {
+			return waiting.keyPressed(key, modifiers);
 		}
 		if (edit.keyPressed(key, modifiers)) {
 			return true;
@@ -782,9 +747,7 @@ final class WaypointsPage extends Control {
 		edit.cancel();
 		searching = false;
 		menu.close();
-		if (placeField != null) {
-			placeField.loseFocus();
-		}
+		allView.loseFocus();
 	}
 
 	// ------------------------------------------------------------------------------------------------------ actions

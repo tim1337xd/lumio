@@ -1,14 +1,17 @@
 package dev.tim1337.lumio.features.visual.screen;
 
+import dev.tim1337.lumio.hud.ScreenRoom;
 import dev.tim1337.lumio.ModFeatures;
 import dev.tim1337.lumio.addon.Addons;
 import dev.tim1337.lumio.api.ChatTabProvider;
+import dev.tim1337.lumio.api.experimental.draw.TextMeasures;
 import dev.tim1337.lumio.api.experimental.debug.DebugCategory;
 import dev.tim1337.lumio.api.experimental.debug.DebugHooks;
 import dev.tim1337.lumio.api.experimental.draw.Radius;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
 import dev.tim1337.lumio.api.experimental.util.ScreenInput;
 import dev.tim1337.lumio.api.experimental.util.TextColors;
+import dev.tim1337.lumio.api.experimental.waypoint.AddonWaypoints;
 import dev.tim1337.lumio.api.setting.AddonSetting;
 import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.SettingsView;
@@ -25,9 +28,11 @@ import dev.tim1337.lumio.features.visual.screen.chat.ChatActions;
 import dev.tim1337.lumio.features.visual.screen.chat.ChatAutoWidth;
 import dev.tim1337.lumio.features.visual.screen.chat.ChatCenteredRow;
 import dev.tim1337.lumio.features.visual.screen.chat.ChatCentering;
+import dev.tim1337.lumio.features.visual.screen.chat.ChatEmptyClick;
 import dev.tim1337.lumio.features.visual.screen.chat.ChatLayout;
 import dev.tim1337.lumio.features.visual.screen.chat.ChatRules;
 import dev.tim1337.lumio.features.visual.screen.chat.ChatSearchLook;
+import dev.tim1337.lumio.features.visual.screen.chat.ChatKeep;
 import dev.tim1337.lumio.features.visual.screen.chat.ChatTabFit;
 import dev.tim1337.lumio.features.waypoints.CoordParser;
 import dev.tim1337.lumio.mixin.accessor.ChatComponentAccessor;
@@ -46,6 +51,7 @@ import dev.tim1337.lumio.ui.Toasts;
 import dev.tim1337.lumio.ui.Ui;
 import dev.tim1337.lumio.ui.UiSounds;
 
+import com.google.common.collect.MapMaker;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -67,7 +73,6 @@ import net.minecraft.util.Mth;
 
 import java.net.URI;
 import java.time.LocalTime;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -98,9 +103,9 @@ public class ChatFeature extends Feature implements EditableHud {
 		}
 	}
 
-	/** What is known of a message, which never changes it: how it read, its channel, who wrote it, whether it mentions the player, how often it came, how wide its time is, whether it has a link and which add-on's tab it is for and the first coordinates in it, for "+ Waypoint". */
+	/** What is known of a message, which never changes it: how it read, its channel, who wrote it, whether it mentions the player, how often it came, how wide its time is, whether it has a link and which add-on's tab it is for, the first coordinates in it, for "+ Waypoint", its mark, and the channel it says the player writes in now. */
 	record Info(String original, String plain, Channel channel, String sender, boolean mention, int count, String time, boolean link, String addonTab,
-		CoordParser.Found coords) {
+		CoordParser.Found coords, dev.tim1337.lumio.api.experimental.util.ChatMarks.Mark mark, Channel switched) {
 	}
 
 	/** One tab: what it is called, its channel if it has one, and which messages it shows. */
@@ -145,7 +150,7 @@ public class ChatFeature extends Feature implements EditableHud {
 	public enum HotbarMode {
 		/** It keeps its place and is drawn over the hotbar and what belongs to it: the game draws the chat after them. */
 		OVER("Over the hotbar"),
-		/** It moves up above the hotbar and the status bars. */
+		/** At its usual place it moves up above the status bars; where the player placed it, it stays. */
 		MOVE_UP("Move up");
 
 		private final Component displayName;
@@ -289,31 +294,26 @@ public class ChatFeature extends Feature implements EditableHud {
 		() -> !this.timestamps.get() ? Clock.OFF : this.twelveHours.get() ? Clock.H12 : Clock.H24, this::setClock), ADDED);
 	private final BooleanSetting seconds = add(new BooleanSetting("seconds", Component.literal("Seconds"), false), ADDED);
 	private final BooleanSetting heads = add(new BooleanSetting("heads", Component.literal("Player heads"), true), ADDED);
-	private final BooleanSetting stripe = add(new BooleanSetting("stripe", Component.literal("Channel stripe"), true), ADDED, "Party, guild and private lines");
+	private final BooleanSetting stripe = add(new BooleanSetting("stripe", Component.literal("Channel stripe"), true), ADDED);
 	private final ColorSetting partyColor = add(new ColorSetting("stripe_party", Component.literal("Party"), SystemColors.BLUE_RGB), ADDED);
 	private final ColorSetting guildColor = add(new ColorSetting("stripe_guild", Component.literal("Guild"), SystemColors.GREEN_RGB), ADDED);
 	private final ColorSetting privateColor = add(new ColorSetting("stripe_private", Component.literal("Private"), SystemColors.PINK_RGB), ADDED);
 	private final BooleanSetting highlight = add(new BooleanSetting("highlight", Component.literal("Highlight my name and words"), true), ADDED);
 	private final StringSetting highlightWords = add(new StringSetting("highlight_words", Component.literal("More words"), "", false), ADDED, "Separated by commas");
-	private final BooleanSetting compact = add(new BooleanSetting("compact", Component.literal("Collapse repeats"), true), ADDED, "A small ×3 instead of repeats");
+	private final BooleanSetting compact = add(new BooleanSetting("compact", Component.literal("Collapse repeats"), true), ADDED);
 	private final BooleanSetting hoverActions = add(new BooleanSetting("hover_actions", Component.literal("Copy and Reply on hover"), true), ADDED);
-	private final BooleanSetting links = add(new BooleanSetting("links", Component.literal("Clickable links"), true), ADDED, "They open after the game's own question");
 	private final BooleanSetting copy = add(new BooleanSetting("copy", Component.literal("Right-click to copy"), true), ADDED);
 	private final BooleanSetting tabs = add(new BooleanSetting("tabs", Component.literal("Chat tabs"), true), TABS);
 	private final OrderedListSetting tabOrder = add(new OrderedListSetting("tab_order", Component.literal("Tabs and their order"), ownedTabs()), TABS);
 	private final ColorSetting accent = add(new ColorSetting("accent", Component.literal("Accent color"), SystemColors.BLUE_RGB).menuByDefault(), TABS, "Color of the input's ring");
 	private final BooleanSetting glow = add(new BooleanSetting("glow", Component.literal("Tab glow"), false), TABS);
-	private final FloatSetting history = add(new FloatSetting("history", Component.literal("History"), 1500f, 100f, 2000f, 0).step(100f), TABS, "Lines kept to scroll back to");
-	private final BooleanSetting search = add(new BooleanSetting("search", Component.literal("Chat search"), true), TABS, "Button beside the tabs, or Ctrl+F");
+	private final FloatSetting history = add(new FloatSetting("history", Component.literal("History"), 1500f, 100f, 2000f, 0).step(100f), TABS, "Lines kept in each tab");
 	private final List<StringSetting> ownNames = new ArrayList<>();
 	private final List<EnumSetting<OwnFilter>> ownModes = new ArrayList<>();
 	private final List<StringSetting> ownTexts = new ArrayList<>();
 	private final SettingsView ownTabsView = makeOwnTabs();
 	private final ButtonSetting ownTabsButton = add(new ButtonSetting("own_tabs", Component.literal("Custom tabs"), Component.literal("Edit"), false, () -> MacScreen.openEdit(ownTabsView)), TABS);
 	private final FloatSetting tabsSize = add(new FloatSetting("tabs_size", Component.literal("Tab size"), 1f, 0.6f, 1.5f, 2), TABS);
-	{
-		tabsSize.visibleWhen(() -> tabs.get() || search.get());
-	}
 
 	/** @return the point the tabs and search are scaled around: the left of the panel's bar, in its middle */
 	private float[] tabsAnchor() {
@@ -345,9 +345,9 @@ public class ChatFeature extends Feature implements EditableHud {
 	private boolean appliedKept;
 
 	private final ChatRules.Repeats<Component> repeats = new ChatRules.Repeats<>(WINDOW_MS, MOST_REMEMBERED);
-	/** What is known of the messages by what the chat holds for them, newest kept: the map of a bounded number. */
-	private final Map<Component, Info> infos = new IdentityHashMap<>();
-	private final ArrayDeque<Component> infoOrder = new ArrayDeque<>();
+	/** What is known of the messages by what the chat holds for them, told apart by identity; an entry goes once nothing holds its message any more. */
+	private final Map<Component, Info> infos = new MapMaker().weakKeys().makeMap();
+	private final ChatKeep keep = new ChatKeep();
 	private final ChatDecor decor = new ChatDecor(this);
 	/** The tab that is open, by its id, and the tabs in their order, made again when they change. */
 	private String openTab = ALL_TAB;
@@ -384,11 +384,6 @@ public class ChatFeature extends Feature implements EditableHud {
 		glow.visibleWhen(() -> background.get() != Background.NONE);
 		size.step(0.05f);
 		hotbarMode.visibleWhen(this::isEnabled);
-	}
-
-	/** @return whether the chat stays where it is over the hotbar, the status bars and what lies beside them, instead of moving up above them */
-	public boolean overHotbar() {
-		return isEnabled() && hotbarMode.get() == HotbarMode.OVER;
 	}
 
 	/** A config from before the Auto width keeps its fixed width. */
@@ -493,7 +488,7 @@ public class ChatFeature extends Feature implements EditableHud {
 
 	@Override
 	public String sectionOf(Setting<?> setting) {
-		return settings().contains(setting) ? super.sectionOf(setting) : TABS;
+		return ownTabsView.settings().contains(setting) ? TABS : super.sectionOf(setting);
 	}
 
 	@Override
@@ -518,7 +513,7 @@ public class ChatFeature extends Feature implements EditableHud {
 		}
 		// the Auto width only draws the panel narrower: lines are wrapped for its most, so they are not wrapped anew when it changes
 		int wrap = ChatLayout.wrapWidth(Math.round(widestPanel() / scale()), timeColumn(), heads.get());
-		return Mth.ceil(wrap * scale());
+		return ChatLayout.gameWidth(wrap, scale());
 	}
 
 	/** @return the panel's width on the screen: in Auto as its lines want it, or as set */
@@ -599,10 +594,9 @@ public class ChatFeature extends Feature implements EditableHud {
 		return row instanceof ChatCenteredRow centered ? ChatCentering.left(ChatLayout.wrapWidth(panelWidthInChat(), timeColumn(), heads.get()), centered.width()) : 0;
 	}
 
-	/** @return the left of the panel on the screen, where the player moved it, always on the screen */
+	/** @return the left of the panel on the screen, where the player moved it */
 	int panelLeft() {
-		int screen = Minecraft.getInstance().getWindow().getGuiScaledWidth();
-		return ChatLayout.keepOnScreen(CHAT_LEFT + Math.round(offsetX.get()), panelWidth(), screen);
+		return CHAT_LEFT + Math.round(offsetX.get());
 	}
 
 	/** @return how wide the time's column is in the chat's own pixels, with its digits in cells of one width; 0 with the time off */
@@ -611,7 +605,9 @@ public class ChatFeature extends Feature implements EditableHud {
 			return 0;
 		}
 		String sample = twelveHours.get() ? (seconds.get() ? TIME_12_SECONDS : TIME_12) : (seconds.get() ? TIME_24_SECONDS : TIME_24);
-		if (!sample.equals(measuredTime)) {
+		int generation = TextMeasures.generation();
+		if (!sample.equals(measuredTime) || generation != measuredAt) {
+			measuredAt = generation;
 			measuredTime = sample;
 			Font font = Minecraft.getInstance().font;
 			float digit = Ui.measureScaled(font, "0", TIME_TEXT);
@@ -631,6 +627,8 @@ public class ChatFeature extends Feature implements EditableHud {
 
 	private String measuredTime;
 	private int measuredWidth;
+	/** The {@link TextMeasures} generation the time column was measured at: the Font setting, the GUI scale or a font reload measure it again. */
+	private int measuredAt = Integer.MIN_VALUE;
 
 	/** @return how many lines the chat is high, or 0 to leave it as the game has it */
 	public int chatLinesSetting() {
@@ -661,6 +659,8 @@ public class ChatFeature extends Feature implements EditableHud {
 		key = HASH_STEP * key + Boolean.hashCode(twelveHours.get());
 		key = HASH_STEP * key + Boolean.hashCode(seconds.get());
 		key = HASH_STEP * key + Boolean.hashCode(heads.get());
+		// the time column is measured in the menu font: another font or GUI scale wraps the lines anew
+		key = HASH_STEP * key + TextMeasures.generation();
 		return HASH_STEP * key + client.getWindow().getGuiScaledWidth();
 	}
 
@@ -707,49 +707,55 @@ public class ChatFeature extends Feature implements EditableHud {
 		return new int[]{panelLeft(), top, panelWidth(), panelBottom(screenHeight) - top};
 	}
 
-	@Override
-	public int[] hudNaturalBounds() {
-		int[] box = hudBounds();
-		box[1] -= appliedFitShift();
-		return box;
-	}
-
 	/** @return the open chat's panel on the screen (x, y, width, height), or null while the chat is closed or not the mod's: HUD elements under it dim (see {@link dev.tim1337.lumio.hud.HudUnderChat}) */
 	public int[] openPanel() {
 		return stylesSuggestions() ? hudBounds() : null;
 	}
 
-	/** The chat moves up or down along the left edge it is placed at. */
-	@Override
-	public int hudFitAxis() {
-		return dev.tim1337.lumio.hud.HudFit.ALONG_Y;
+	/** @return the open chat's box as drawn (x, y, width, height): the panel of this look, or the game's own lines while the look is off */
+	public int[] openChatBox(int screenHeight) {
+		if (isEnabled()) {
+			return hudBounds();
+		}
+		var access = (ChatComponentAccessor) Minecraft.getInstance().gui.hud.getChat();
+		return ChatEmptyClick.gameBox(screenHeight, access.lumio$width(), access.lumio$height(), access.lumio$scale());
 	}
 
-	@Override
-	public void hudSetFitShift(float dx, float dy) {
-		fitShiftY = dy;
+	/** @return whether a click anywhere closes something of the chat's: its list of more tabs, or the search's hold on the keyboard */
+	public boolean clickCloses() {
+		return isEnabled() && moreMenu.isOpen() || searchFocused();
 	}
 
-	@Override
-	public boolean hudFitMoved() {
-		return Math.abs(fitShiftY) >= 1f;
-	}
-
-	@Override
-	public boolean hudApplyFit() {
-		if (!hudFitMoved()) {
+	/**
+	 * @return whether a point is on the input or the open list of suggestions as they are drawn: both reach a few pixels past what takes the click,
+	 *     and a click there was meant for them
+	 */
+	public boolean onInput(CommandSuggestions suggestions, double x, double y, int screenWidth, int screenHeight) {
+		int[] band = isEnabled()
+			? new int[]{panelLeft() + ChatLayout.INPUT_SIDE, inputTop(screenHeight), panelWidth() - 2 * ChatLayout.INPUT_SIDE, ChatLayout.INPUT_HEIGHT}
+			: ChatEmptyClick.gameInput(screenWidth, screenHeight);
+		if (ChatEmptyClick.inBox(band, x, y)) {
+			return true;
+		}
+		CommandSuggestions.SuggestionsList list = ((CommandSuggestionsAccessor) suggestions).lumio$suggestions();
+		if (list == null) {
 			return false;
 		}
-		offsetY.set(moveY() + fitShiftY);
-		fitShiftY = 0f;
-		return true;
+		Rect2i place = ((SuggestionsListAccessor) list).lumio$rect();
+		int pad = ChatDecor.SUGGESTIONS_PAD;
+		return ChatEmptyClick.inBox(new int[]{place.getX() - pad, place.getY() - pad, place.getWidth() + 2 * pad, place.getHeight() + 2 * pad}, x, y);
 	}
 
 	@Override
 	public void hudMove(int dx, int dy) {
-		// from where it is kept on the screen, so a drag back moves it at once
-		offsetX.set((float) (panelLeft() - CHAT_LEFT + dx));
-		offsetY.set(moveY() + (float) dy);
+		if (dx == 0 && dy == 0) {
+			return;
+		}
+		// taken out of its usual place it is no longer lifted above the bars: it goes on from where it is seen
+		int lift = barsLift(Minecraft.getInstance().getWindow().getGuiScaledHeight());
+		float down = offsetDown();
+		offsetX.set(offsetX.get() + dx);
+		offsetY.set(down - lift + dy);
 	}
 
 	@Override
@@ -810,10 +816,15 @@ public class ChatFeature extends Feature implements EditableHud {
 	}
 
 	@Override
-	public void hudReset() {
-		size.reset();
+	public void hudResetPosition() {
 		offsetX.reset();
 		offsetY.reset();
+	}
+
+	@Override
+	public void hudReset() {
+		size.reset();
+		hudResetPosition();
 	}
 
 	// ------------------------------------------------------------------------------------------------ where it is, for what is drawn around the lines
@@ -827,13 +838,47 @@ public class ChatFeature extends Feature implements EditableHud {
 		return panelLeft();
 	}
 
-	/** @return where the lowest line ends on the screen before it is moved, above the status bars */
-	int baseBottom(int screenHeight) {
+	/** @return whether the player moved the chat from its usual place */
+	private boolean placed() {
+		return offsetX.get() != 0f || offsetY.get() != 0f;
+	}
+
+	/**
+	 * How far up the chat's usual place is on a medium or small screen, where it is wide enough to reach the hotbar: its lines then end above the
+	 * hotbar and two rows of bars.
+	 */
+	private static final float SMALL_SCREEN_LIFT = 38f;
+
+	/** @return how far down the chat lies from the game's place: as the player placed it, or where nobody did, up on a screen too narrow for it beside the hotbar */
+	private float offsetDown() {
+		if (placed() || hotbarMode.get() == HotbarMode.MOVE_UP) {
+			return offsetY.get();
+		}
+		var window = Minecraft.getInstance().getWindow();
+		return ScreenRoom.of(window.getGuiScaledWidth(), window.getGuiScaledHeight()) == ScreenRoom.LARGE ? 0f : -SMALL_SCREEN_LIFT;
+	}
+
+	/**
+	 * @return whether the chat goes above the status bars it would overlap: with "Move up" chosen, and only at its usual place, where nobody put it;
+	 *         where the player placed it, it stays
+	 */
+	public boolean aboveBars() {
+		return !isEnabled() || hotbarMode.get() == HotbarMode.MOVE_UP && !placed();
+	}
+
+	private int barsLift(int screenHeight) {
+		if (ModFeatures.STATUS == null || !aboveBars()) {
+			return 0;
+		}
 		var access = (ChatComponentAccessor) Minecraft.getInstance().gui.hud.getChat();
 		int bottom = screenHeight - CHAT_ABOVE_BOTTOM;
-		// by the widest it gets, so the chat does not move up and down as its width follows its lines; over the hotbar it does not move at all
-		int lift = ModFeatures.STATUS == null || overHotbar() ? 0 : ModFeatures.STATUS.chatLift(bottom, bottom - access.lumio$height(), liftWidth());
-		return bottom - lift;
+		// by the widest it gets, so the chat does not move up and down as its width follows its lines
+		return ModFeatures.STATUS.chatLift(bottom, bottom - access.lumio$height(), liftWidth());
+	}
+
+	/** @return where the lowest line ends on the screen before it is moved, above the status bars with "Move up" */
+	int baseBottom(int screenHeight) {
+		return screenHeight - CHAT_ABOVE_BOTTOM - barsLift(screenHeight);
 	}
 
 	/** @return the width the status bars keep out of the way of */
@@ -843,24 +888,12 @@ public class ChatFeature extends Feature implements EditableHud {
 
 	/** @return where the lowest line ends on the screen */
 	int chatBottom(int screenHeight) {
-		return baseBottom(screenHeight) + Math.round(moveY()) + appliedFitShift();
-	}
-
-	/** How far the auto-fit moves the chat up or down now, in GUI units, off the bars and the info bar; never saved. */
-	private float fitShiftY;
-
-	/** @return the auto-fit's move as drawn: none while the player has the chat in hand in the HUD editor */
-	private int appliedFitShift() {
-		return HudEditScreen.isSelected(this) ? 0 : Math.round(fitShiftY);
-	}
-
-	boolean barShown() {
-		return tabs.get() || search.get();
+		return baseBottom(screenHeight) + Math.round(rowsY());
 	}
 
 	/** @return how far the panel is from the first line to its top */
 	private int aboveLines() {
-		return ChatLayout.LIST_TOP + (barShown() ? ChatLayout.BAR : 0);
+		return ChatLayout.LIST_TOP + ChatLayout.BAR;
 	}
 
 	/** @return where the panel of the open chat starts on the screen */
@@ -966,10 +999,6 @@ public class ChatFeature extends Feature implements EditableHud {
 
 	boolean heads() {
 		return heads.get();
-	}
-
-	boolean links() {
-		return links.get();
 	}
 
 	boolean hoverActions() {
@@ -1101,24 +1130,9 @@ public class ChatFeature extends Feature implements EditableHud {
 		return panelLeft() + (ChatLayout.textLeft(timeColumn(), heads.get()) - GAME_TEXT_LEFT) * scale();
 	}
 
-	/** @return where the lines are moved on the screen, down: kept so the whole panel is on the screen */
-	public float moveY() {
-		if (!isEnabled()) {
-			return 0f;
-		}
-		Minecraft client = Minecraft.getInstance();
-		int screenHeight = client.getWindow().getGuiScaledHeight();
-		var access = (ChatComponentAccessor) client.gui.hud.getChat();
-		int base = baseBottom(screenHeight);
-		int above = Math.round(access.lumio$height() * scale()) + aboveLines();
-		int height = above + ChatLayout.BELOW_LINES;
-		int top = ChatLayout.keepOnScreen(base - above + Math.round(offsetY.get()), height, screenHeight);
-		return top + above - base;
-	}
-
-	/** @return how far the rows and all that lies on them are moved down on the screen: with the panel, also where the auto-fit moved it off the bars */
+	/** @return how far the player moved the chat down from its usual place: the rows and all that lies on them, whatever else is there */
 	public float rowsY() {
-		return moveY() + appliedFitShift();
+		return isEnabled() ? Math.round(offsetDown()) : 0f;
 	}
 
 	/** @return how far up a line's text moves from where the game puts it, to lie in the middle of its row */
@@ -1157,13 +1171,43 @@ public class ChatFeature extends Feature implements EditableHud {
 
 	// ------------------------------------------------------------------------------------------------------ messages
 
-	/** @return how many chat messages are kept for scrolling back; vanilla keeps 100 */
+	/** @return how many chat messages each tab keeps for scrolling back; vanilla keeps 100 in all */
 	public int historyLines() {
 		return isEnabled() ? Math.round(history.get()) : 100;
 	}
 
+	/** Takes out the stored messages that no tab keeps any more; called for every new one. */
+	public void trim(List<GuiMessage> newestFirst) {
+		if (!tabs.get()) {
+			keep.trim(newestFirst, List.of(message -> true), historyLines());
+			return;
+		}
+		List<Tab> all = tabsNow();
+		if (all != keptFor) {
+			keptFor = all;
+			keptBy = all.stream().<Predicate<GuiMessage>>map(tab -> message -> shows(tab, infoOf(message))).toList();
+		}
+		keep.trim(newestFirst, keptBy, historyLines());
+	}
+
+	private List<Tab> keptFor;
+	private List<Predicate<GuiMessage>> keptBy = List.of();
+
+	/**
+	 * The game asks its filter whether a new message is for the chat at all: one it refuses is neither stored nor logged. The tabs are only a view, so a message
+	 * for a tab that is not open is stored all the same.
+	 *
+	 * @param filter the chat's filter, which refused the message
+	 * @return whether only the open tab refused it, not another mod's filter
+	 */
+	public boolean storesHidden(Predicate<GuiMessage> filter, GuiMessage message) {
+		return filter == applied && (appliedOver == null || appliedOver.test(message));
+	}
+
 	/** The filter installed on the chat: the tab filter combined with any filter that was already there (from another mod, such as SkySoft). */
 	private Predicate<GuiMessage> applied;
+	/** The other mod's filter in it, or null. */
+	private Predicate<GuiMessage> appliedOver;
 
 	/**
 	 * Combines the tab filter with the chat's existing filter. Another mod with its own tabs installs its filter when one of its tabs is selected,
@@ -1174,9 +1218,14 @@ public class ChatFeature extends Feature implements EditableHud {
 		if (applied != null && current == applied) {
 			return;
 		}
-		Predicate<GuiMessage> other = current;
+		chat.setVisibleMessageFilter(over(current));
+	}
+
+	/** @return the filter of the open tab over another mod's, or alone where there is none */
+	Predicate<GuiMessage> over(Predicate<GuiMessage> other) {
+		appliedOver = other;
 		applied = other == null ? this::visible : message -> other.test(message) && visible(message);
-		chat.setVisibleMessageFilter(applied);
+		return applied;
 	}
 
 	/** Rebuilds the lines after a tab change with the active filter (or reinstalls it, keeping another mod's filter). */
@@ -1233,20 +1282,17 @@ public class ChatFeature extends Feature implements EditableHud {
 			return true;
 		}
 		Tab tab = tabNamed(openTab);
-		Info info = infoOf(message);
-		if (tab == null) {
-			return true;
-		}
+		return tab == null || shows(tab, infoOf(message));
+	}
+
+	/** @return whether a message belongs to a tab, open or not */
+	private static boolean shows(Tab tab, Info info) {
 		if (tab.shows().test(info)) {
 			return true;
 		}
 		// Hypixel's confirmation when switching to this tab's channel is shown in the tab, as the response to selecting it; switches to other
 		// channels do not belong to this tab
-		if (tab.channel() == null) {
-			return false;
-		}
-		var matcher = CHANNEL_SWITCH.matcher(info.plain());
-		return matcher.find() && matcher.group(1).equalsIgnoreCase(tab.channel().name());
+		return tab.channel() != null && info.switched() == tab.channel();
 	}
 
 	private Tab tabNamed(String id) {
@@ -1351,14 +1397,15 @@ public class ChatFeature extends Feature implements EditableHud {
 		Info info = infos.get(message.content());
 		if (info == null) {
 			info = read(message.content(), message.content().getString(), 1, null);
-			remember(message.content(), info);
+			infos.put(message.content(), info);
 		}
 		return info;
 	}
 
 	private Info read(Component shown, String text, int count, String time) {
 		String plain = plain(text);
-		String player = Minecraft.getInstance().getUser() == null ? "" : Minecraft.getInstance().getUser().getName();
+		Minecraft client = Minecraft.getInstance();
+		String player = client == null || client.getUser() == null ? "" : client.getUser().getName();
 		boolean mention = isEnabled() && highlight.get() && !player.equals(ChatRules.sender(plain)) && ChatRules.mentions(plain, highlightWordsWith(player));
 		String addonTab = null;
 		for (ChatTabProvider provider : Addons.chatTabs()) {
@@ -1375,7 +1422,7 @@ public class ChatFeature extends Feature implements EditableHud {
 			}
 		}
 		return new Info(text, plain, classify(text), ChatRules.sender(STAMP.matcher(plain).replaceFirst("")), mention, count, time, ChatRules.link(plain) != null, addonTab,
-			ChatActions.of(text) == null ? coordsOf(plain) : null);
+			ChatActions.of(shown) == null ? coordsOf(plain) : null, dev.tim1337.lumio.api.experimental.util.ChatMarks.of(shown, plain), switchedTo(plain));
 	}
 
 	/**
@@ -1399,16 +1446,26 @@ public class ChatFeature extends Feature implements EditableHud {
 		return words;
 	}
 
-	private void remember(Component key, Info info) {
-		infos.put(key, info);
-		infoOrder.addLast(key);
-		while (infoOrder.size() > MOST_REMEMBERED) {
-			infos.remove(infoOrder.removeFirst());
-		}
-	}
-
 	/** "You are now in the GUILD channel": the channel name matches the tab (PARTY, GUILD, OFFICER). */
 	private static final Pattern CHANNEL_SWITCH = Pattern.compile("You are now in the ([A-Z]+) channel");
+
+	/** @return the channel the server says the player writes in now, or null for any other message */
+	private static Channel switchedTo(String plain) {
+		var said = CHANNEL_SWITCH.matcher(plain);
+		if (said.find()) {
+			for (Channel known : Channel.values()) {
+				if (known.name().equalsIgnoreCase(said.group(1))) {
+					return known;
+				}
+			}
+		}
+		return null;
+	}
+
+	/** The game cleared its chat: the repeats start counting again (2026-11-29: the count went on, "(x17)" after a clear). */
+	public void chatCleared() {
+		repeats.clear();
+	}
 
 	/** @return the message as it should be added to the chat, or null to leave it as it is: the message itself, with its count after it when it repeats an earlier one, which it then replaces */
 	public Processed process(Component original) {
@@ -1417,13 +1474,9 @@ public class ChatFeature extends Feature implements EditableHud {
 		}
 		String key = original.getString();
 		String plainKey = plain(key);
-		var switched = CHANNEL_SWITCH.matcher(plainKey);
-		if (switched.find()) {
-			for (Channel known : Channel.values()) {
-				if (known.name().equalsIgnoreCase(switched.group(1))) {
-					typing = known;
-				}
-			}
+		Channel switched = switchedTo(plainKey);
+		if (switched != null) {
+			typing = switched;
 		}
 		long now = System.currentTimeMillis();
 		// a colored bar of symbols ("§9§m-----") is still only symbols: color code letters are not text
@@ -1437,7 +1490,7 @@ public class ChatFeature extends Feature implements EditableHud {
 		Info info = read(original, key, count, stamp);
 		// a repeat has its count after the game's text, as a part of the line, so it wraps with it like any other word
 		Component shown = count > 1 ? Component.empty().append(original).append(Component.literal(ChatRules.countText(count)).withStyle(ChatFormatting.GRAY)) : original;
-		remember(shown, info);
+		infos.put(shown, info);
 		if (counted) {
 			repeats.note(key, count, now, shown);
 		}
@@ -1495,10 +1548,17 @@ public class ChatFeature extends Feature implements EditableHud {
 		Info info = infoOf(line.parent());
 		double[] clicked = toChat(screenHeight, mouseX, mouseY);
 		if (info.coords() != null && decor.waypointAt(index, clicked[0], clicked[1])) {
-			ModFeatures.WAYPOINTS.addFromChat(info.coords(), info.sender());
+			CoordParser.Found coords = info.coords();
+			// an add-on may show the place its own way (a rare mob a player posted, as its marker for that mob); else a temporary waypoint
+			String said = ChatRules.playerMessage(STAMP.matcher(info.plain()).replaceFirst(""));
+			if (AddonWaypoints.picked(info.sender(), said, coords.x(), coords.y(), coords.z(), coords.name())) {
+				UiSounds.click();
+			} else {
+				ModFeatures.WAYPOINTS.addFromChat(coords, info.sender());
+			}
 			return true;
 		}
-		ChatActions.Action lineAction = ChatActions.of(info.original());
+		ChatActions.Action lineAction = ChatActions.of(line.parent().content());
 		if (lineAction != null && overWord(client, line, (mouseX - left()) / scale() - ChatLayout.textLeft(timeColumn(), heads.get()) - rowLeft(line.content()), lineAction.word())) {
 			ChatActions.used(lineAction);
 			lineAction.run().run();
@@ -1519,7 +1579,7 @@ public class ChatFeature extends Feature implements EditableHud {
 				return true;
 			}
 		}
-		return links.get() && info.link() && openLink(client, line, (mouseX - left()) / scale() - ChatLayout.textLeft(timeColumn(), heads.get()) - rowLeft(line.content()));
+		return info.link() && openLink(client, line, (mouseX - left()) / scale() - ChatLayout.textLeft(timeColumn(), heads.get()) - rowLeft(line.content()));
 	}
 
 	/** @return whether a point across a line's row is on the last place of a word in it */
@@ -1538,7 +1598,9 @@ public class ChatFeature extends Feature implements EditableHud {
 	private static boolean openLink(Minecraft client, GuiMessage.Line line, double across) {
 		String text = textOf(line.content());
 		int[] link = ChatRules.link(text);
-		if (link == null) {
+		// with the game's Web Links option off the click is the game's, which opens nothing either
+		String target = ChatRules.linkTarget(text, client.options.chatLinks().get());
+		if (link == null || target == null) {
 			return false;
 		}
 		int from = client.font.width(text.substring(0, link[0]));
@@ -1548,7 +1610,7 @@ public class ChatFeature extends Feature implements EditableHud {
 		}
 		try {
 			// from what someone wrote: a link that is no address is not opened
-			URI url = URI.create(ChatRules.openable(text.substring(link[0], link[1])));
+			URI url = URI.create(target);
 			ConfirmLinkScreen.confirmLinkNow(client.gui.screen(), url);
 		} catch (IllegalArgumentException e) {
 			if (DebugHooks.ACTIVE) {
@@ -1623,9 +1685,6 @@ public class ChatFeature extends Feature implements EditableHud {
 
 	/** @return how wide the panel has to be on the screen for the whole tab row: all tabs and the search icon; what the Auto width stays above */
 	private int tabsNeed(Font font) {
-		if (!barShown()) {
-			return 0;
-		}
 		int need = 0;
 		if (tabs.get()) {
 			List<Tab> all = tabsNow();
@@ -1644,9 +1703,7 @@ public class ChatFeature extends Feature implements EditableHud {
 			}
 			need = needMeasured;
 		}
-		if (search.get()) {
-			need += TAB_HEIGHT + (need > 0 ? TAB_GAP : 0);
-		}
+		need += TAB_HEIGHT + (need > 0 ? TAB_GAP : 0);
 		// one over: what is left for the row is rounded in the tabs' own scale
 		return Mth.ceil((need + 1) * tabsSize.get()) + 2 * BAR_SIDE;
 	}
@@ -1667,7 +1724,7 @@ public class ChatFeature extends Feature implements EditableHud {
 
 	/** Draws the tabs over the chat screen. */
 	public void renderTabs(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		if (!isEnabled() || !barShown()) {
+		if (!isEnabled()) {
 			return;
 		}
 		Minecraft client = Minecraft.getInstance();
@@ -1696,9 +1753,9 @@ public class ChatFeature extends Feature implements EditableHud {
 		}
 	}
 
-	/** @return where the tabs end: before the search icon if there is one, which always stays */
+	/** @return where the tabs end: before the search icon, which always stays */
 	private int tabsRight() {
-		return search.get() ? barRight() - TAB_HEIGHT - TAB_GAP : barRight();
+		return barRight() - TAB_HEIGHT - TAB_GAP;
 	}
 
 	private void renderTabsScaled(GuiGraphicsExtractor graphics, Minecraft client, int mouseX, int mouseY) {
@@ -1717,9 +1774,7 @@ public class ChatFeature extends Feature implements EditableHud {
 				}
 			}
 		}
-		if (search.get()) {
-			renderSearch(ui, graphics, client, top, mouseX, mouseY);
-		}
+		renderSearch(ui, graphics, client, top, mouseX, mouseY);
 	}
 
 	private void drawTabs(Ui ui, Minecraft client, List<Tab> all, int top, int mouseX, int mouseY) {
@@ -1841,7 +1896,7 @@ public class ChatFeature extends Feature implements EditableHud {
 		double[] mouse = unscaled(mouseX, mouseY);
 		mouseX = mouse[0];
 		mouseY = mouse[1];
-		if (search.get() && clickSearch(client, mouseX, mouseY)) {
+		if (clickSearch(client, mouseX, mouseY)) {
 			return true;
 		}
 		if (!tabs.get()) {
@@ -1881,11 +1936,16 @@ public class ChatFeature extends Feature implements EditableHud {
 		return -1;
 	}
 
+	/** The open tab changes, which changes nothing but the view. */
+	void view(String tab) {
+		openTab = tab;
+	}
+
 	private void select(Minecraft client, Tab chosen) {
 		if (chosen.id().equals(openTab)) {
 			return;
 		}
-		openTab = chosen.id();
+		view(chosen.id());
 		List<Tab> all = tabsNow();
 		UiSounds.tick((float) Math.max(0, indexOfTab(all, chosen.id())) / Math.max(1, all.size() - 1));
 
@@ -1935,7 +1995,7 @@ public class ChatFeature extends Feature implements EditableHud {
 
 	/** @return whether the search field has keyboard focus rather than the chat input */
 	public boolean searchFocused() {
-		return searchOpen && searchFocused && isEnabled() && search.get();
+		return searchOpen && searchFocused && isEnabled();
 	}
 
 	/** @return how wide the active tab is, or 0 where no tabs are shown */
@@ -2188,7 +2248,7 @@ public class ChatFeature extends Feature implements EditableHud {
 	 * chat jumps to it), and the query marked within the text. Only on-screen lines are processed.
 	 */
 	public void renderMatches(GuiGraphicsExtractor graphics) {
-		if (!isEnabled() || !search.get() || !searchOpen || results.isEmpty()) {
+		if (!isEnabled() || !searchOpen || results.isEmpty()) {
 			return;
 		}
 		Minecraft client = Minecraft.getInstance();
@@ -2343,7 +2403,7 @@ public class ChatFeature extends Feature implements EditableHud {
 			moreMenu.close();
 			return true;
 		}
-		if (!isEnabled() || !search.get()) {
+		if (!isEnabled()) {
 			return false;
 		}
 		boolean ctrl = (modifiers & ScreenInput.CONTROL) != 0;

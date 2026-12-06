@@ -6,6 +6,8 @@ import dev.tim1337.lumio.config.ConfigPart;
 import dev.tim1337.lumio.config.ConfigStore;
 import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.FeatureManager;
+import dev.tim1337.lumio.config.OwnConfigs;
+import dev.tim1337.lumio.config.SharedConfig;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
 import dev.tim1337.lumio.config.setting.ConfigListSetting;
 import dev.tim1337.lumio.config.setting.MultiSelectSetting;
@@ -41,6 +43,10 @@ public class ConfigsFeature extends Feature {
 
 	/** How long the colors cross-fade when a look is tried, kept or undone, in seconds. */
 	private static final float LOOK_FADE_SECONDS = 0.3f;
+	/** The question before loading a config someone else shared: only keybinds, or also features that send by themselves. */
+	private static final String KEYBINDS_ONLY = "This config was shared by someone else. It has keybinds that send commands; they are only added to yours if you switch this on.";
+	private static final String WITH_SENDERS = "This config was shared by someone else. It turns on or changes features that send chat messages or commands by themselves "
+		+ "or act on your clicks, or has keybinds that send commands; these are only taken if you switch this on.";
 
 	/** Card color pairs for the player's configs, picked by name hash. */
 	private static final int[][] OWN_COLORS = {{SystemColors.BLUE_RGB, SystemColors.TEAL_RGB}, {SystemColors.PURPLE_RGB, 0xFF6FA5}, {SystemColors.GREEN_RGB, SystemColors.YELLOW_RGB}, {SystemColors.ORANGE_RGB, SystemColors.RED_RGB}, {SystemColors.INDIGO_RGB, 0x00E5FF},
@@ -54,6 +60,12 @@ public class ConfigsFeature extends Feature {
 	private final StringSetting configColors = add(new StringSetting("config_colors", Component.literal("Config colors"), "", false), "Configs");
 	/** Fingerprint of the settings right after a config was loaded: while they are unchanged, loading that config again restores them. */
 	private final StringSetting loadedPrint = add(new StringSetting("loaded_print", Component.literal("Loaded settings"), "", false), "Configs");
+	/** The prints of the config files this game wrote (see {@link OwnConfigs}); hidden and private. */
+	private final StringSetting ownConfigs = add(new StringSetting("own_configs", Component.literal("Own configs"), "", false), "Configs");
+	private final OwnConfigs own = new OwnConfigs(ownConfigs::get, text -> {
+		ownConfigs.set(text);
+		FeatureManager.saveSoon();
+	});
 
 	// the preset being tried: all settings before the trial, the preset that was in use then (or null), and the preset shown now
 	private String trialSettings;
@@ -116,6 +128,8 @@ public class ConfigsFeature extends Feature {
 		activeConfig.visibleWhen(() -> false);
 		configColors.visibleWhen(() -> false);
 		loadedPrint.visibleWhen(() -> false);
+		ownConfigs.visibleWhen(() -> false);
+		ownConfigs.hideFromRecent();
 
 		add(new ConfigListSetting("config_list", Component.literal("Configs")), "");
 
@@ -160,6 +174,11 @@ public class ConfigsFeature extends Feature {
 	}
 
 	/** @return the parts selected to be applied on load */
+	/** @return which config files this game wrote */
+	public OwnConfigs own() {
+		return own;
+	}
+
 	public Set<ConfigPart> selectedParts() {
 		Set<ConfigPart> chosen = EnumSet.noneOf(ConfigPart.class);
 		parts.forEach((part, option) -> {
@@ -208,7 +227,7 @@ public class ConfigsFeature extends Feature {
 
 	/** @return the current settings as plain JSON, without private and menu-only keys */
 	private static String currentSettings() {
-		return FeatureManager.comparable(FeatureManager.exportText());
+		return SharedConfig.comparable(SharedConfig.exportText());
 	}
 
 	private static String print(String settings) {
@@ -223,7 +242,7 @@ public class ConfigsFeature extends Feature {
 		}
 		for (ConfigStore.Saved saved : ConfigStore.list()) {
 			String text = ConfigStore.read(saved);
-			if (text != null && FeatureManager.comparable(text).equals(now)) {
+			if (text != null && SharedConfig.comparable(text).equals(now)) {
 				return false;
 			}
 		}
@@ -236,30 +255,34 @@ public class ConfigsFeature extends Feature {
 			Toasts.info("Nothing loaded", "Nothing is chosen in \"What is loaded\".");
 			return;
 		}
-		// keybinds of a config someone else shared: every key and command is listed, and they come only when switched on
+		// keybinds of a config someone else shared, and what it changes in features that send by themselves or act on the player's clicks: every key
+		// and command and every such feature is listed, and they come only when switched on
 		List<CommandBind> keybinds = wants(ConfigPart.FEATURES) ? ConfigStore.keybindsToAdd(entry.saved()) : List.of();
-		if (!keybinds.isEmpty()) {
-			List<String> lines = new ArrayList<>(keybinds.size());
+		List<SharedConfig.HeldChange> senders = ConfigStore.heldChanged(entry.saved());
+		if (!keybinds.isEmpty() || !senders.isEmpty()) {
+			List<String> lines = new ArrayList<>(keybinds.size() + senders.size());
 			for (CommandBind bind : keybinds) {
 				lines.add(String.join(" + ", CommandKeybindsFeature.keyParts(bind)) + "   " + bind.command);
 			}
-			Confirm.askWithOption("Load \"" + entry.name() + "\"",
-				"This config was shared by someone else. It has keybinds that send commands; they are only added to yours if you switch this on.",
-				"Also import keybinds", lines, "Load", "Cancel", withKeybinds -> loadChecked(entry, withKeybinds));
+			for (SharedConfig.HeldChange sender : senders) {
+				lines.add(sender.feature().nameText() + "   " + sender.label());
+			}
+			Confirm.askWithOption("Load \"" + entry.name() + "\"", senders.isEmpty() ? KEYBINDS_ONLY : WITH_SENDERS,
+				senders.isEmpty() ? "Also import keybinds" : "Also import these", lines, "Load", "Cancel", withSending -> loadChecked(entry, withSending));
 			return;
 		}
 		loadChecked(entry, false);
 	}
 
 	/** Loads a config; if the current settings are not saved anywhere, asks first because they would be lost. */
-	private void loadChecked(Entry entry, boolean withKeybinds) {
+	private void loadChecked(Entry entry, boolean withSending) {
 		if (unsaved()) {
 			Confirm.ask("Your settings are not saved",
 				"Loading \"" + entry.name() + "\" replaces your current settings, and they are not saved in any config. Cancel and press Save to keep them, or load anyway.",
-				"Load anyway", "Cancel", () -> loadNow(entry, withKeybinds));
+				"Load anyway", "Cancel", () -> loadNow(entry, withSending));
 			return;
 		}
-		loadNow(entry, withKeybinds);
+		loadNow(entry, withSending);
 	}
 
 	/** After loading: remembers the settings so loading the config again counts as restoring them. */
@@ -268,11 +291,11 @@ public class ConfigsFeature extends Feature {
 		FeatureManager.saveSoon();
 	}
 
-	private void loadNow(Entry entry, boolean withKeybinds) {
+	private void loadNow(Entry entry, boolean withSending) {
 		if (wants(ConfigPart.COLORS) && entry.saved().parts().contains(ConfigPart.COLORS)) {
 			crossFade();
 		}
-		if (ConfigStore.load(entry.saved(), withKeybinds)) {
+		if (ConfigStore.load(entry.saved(), withSending)) {
 			setActive(entry.id());
 			rememberLoaded();
 			UiSounds.play(UiSounds.Cue.DONE);
@@ -333,13 +356,13 @@ public class ConfigsFeature extends Feature {
 			return;
 		}
 		if (trying == null) {
-			trialSettings = FeatureManager.exportText();
+			trialSettings = SharedConfig.exportText();
 			trialBefore = null;
 		}
 		crossFade();
 		if (trying != null) {
 			// from the colors before the trial, so nothing of the look tried first stays
-			FeatureManager.importText(trialSettings, EnumSet.allOf(ConfigPart.class));
+			SharedConfig.importText(trialSettings, EnumSet.allOf(ConfigPart.class));
 		}
 		Presets.apply(look);
 		trying = look;
@@ -352,7 +375,7 @@ public class ConfigsFeature extends Feature {
 			return;
 		}
 		crossFade();
-		FeatureManager.importText(trialSettings, EnumSet.allOf(ConfigPart.class));
+		SharedConfig.importText(trialSettings, EnumSet.allOf(ConfigPart.class));
 		endTrial();
 		UiSounds.play(UiSounds.Cue.CLOSE);
 	}

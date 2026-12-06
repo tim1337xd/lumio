@@ -4,6 +4,7 @@ import dev.tim1337.lumio.ModFeatures;
 import dev.tim1337.lumio.api.experimental.draw.Radius;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
 import dev.tim1337.lumio.api.experimental.draw.TextScale;
+import dev.tim1337.lumio.api.experimental.util.ShownFps;
 import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.FeatureManager;
 import dev.tim1337.lumio.features.music.MusicFeature;
@@ -13,10 +14,8 @@ import dev.tim1337.lumio.ui.Control;
 import dev.tim1337.lumio.ui.Palette;
 import dev.tim1337.lumio.ui.Ui;
 
-import net.minecraft.client.Minecraft;
-
 /**
- * The home page: four status tiles (the changelog and HUD editor buttons are in the page's header), the features for where the player is (the island's activities, or
+ * The home page: a notice about the 26.3 start crash where it applies ({@link StartNoticeCard}), four status tiles (the changelog and HUD editor buttons are in the page's header), the features for where the player is (the island's activities, or
  * the world features as quick switches elsewhere), the song that plays, and the settings changed last, which lead to where they are. The
  * texts that change are built once per second, not every frame.
  */
@@ -49,6 +48,9 @@ public final class HomeControl extends Control {
 	private boolean islandKnown;
 	// the settings changed last
 	private final RecentChangesCard changes;
+	// the notice about the 26.3 start crash, over everything while it shows
+	private final StartNoticeCard notice;
+	private int noticeHeight;
 	// the song
 	private String songSource = "";
 	/** Shorter forms of the source line, tried in turn where the whole line does not fit, so it is shortened, never cut: the source alone, without
@@ -65,6 +67,7 @@ public final class HomeControl extends Control {
 		this.onChanged = onChanged;
 		this.island = new IslandCard(onChanged);
 		this.changes = new RecentChangesCard(onChanged);
+		this.notice = new StartNoticeCard(onChanged);
 	}
 
 	@Override
@@ -95,17 +98,23 @@ public final class HomeControl extends Control {
 		return oneColumn() ? width : (width - GAP) / 2;
 	}
 
+	/** @return the top of the status tiles: under the notice while it shows */
+	private int tilesTop() {
+		return y + (noticeHeight > 0 ? noticeHeight + GAP : 0);
+	}
+
 	private int columnsTop() {
-		return y + TILE_HEIGHT + 12;
+		return tilesTop() + TILE_HEIGHT + 12;
 	}
 
 	@Override
 	protected int measure(Ui ui, int width) {
 		this.width = width;
 		refresh(false);
+		noticeHeight = notice.shown() ? notice.height(ui, width) : 0;
 		leftHeight = island.height(ui, columnWidth());
 		int right = NOW_HEIGHT + GAP + changes.height();
-		return TILE_HEIGHT + 12 + (oneColumn() ? leftHeight + GAP + right : Math.max(leftHeight, right));
+		return (noticeHeight > 0 ? noticeHeight + GAP : 0) + TILE_HEIGHT + 12 + (oneColumn() ? leftHeight + GAP + right : Math.max(leftHeight, right));
 	}
 
 	/** Reads what the page shows: once per second, or at once when the page opens. */
@@ -136,7 +145,7 @@ public final class HomeControl extends Control {
 		configPrimary = config == null ? SystemColors.GRAY_RGB : config.primary();
 		configSecondary = config == null ? SystemColors.GRAY_RGB : config.secondary();
 		themeName = ModFeatures.MENU.theme().displayName().getString();
-		int nowFps = Minecraft.getInstance().getFps();
+		int nowFps = ShownFps.now();
 		if (nowFps != fps) {
 			fps = nowFps;
 			fpsText = String.valueOf(nowFps);
@@ -176,6 +185,9 @@ public final class HomeControl extends Control {
 	@Override
 	public void render(Ui ui, int mouseX, int mouseY) {
 		refresh(false);
+		if (noticeHeight > 0) {
+			notice.draw(ui, mouseX, mouseY, x, y, width, noticeHeight);
+		}
 		drawTiles(ui);
 		int top = columnsTop();
 		drawArea(ui, mouseX, mouseY, x, top, columnWidth());
@@ -189,20 +201,21 @@ public final class HomeControl extends Control {
 
 	/** Draws the four status tiles: features on, the config in use, the theme and the frame rate. */
 	private void drawTiles(Ui ui) {
-		int top = y;
+		int top = tilesTop();
 		int tileWidth = (width - (TILES - 1) * 8) / TILES;
-		tile(ui, x, top, tileWidth, "Features on", featuresOnText, featuresAllText, -1);
-		tile(ui, x + (tileWidth + 8), top, tileWidth, "Config in use", configName, null, configPrimary);
-		tile(ui, x + 2 * (tileWidth + 8), top, tileWidth, "Theme", themeName, null, -1);
-		tile(ui, x + 3 * (tileWidth + 8), top, tileWidth, "Frame rate", fpsText, "fps", -1);
+		tile(ui, x, top, tileWidth, HomeTileLabel.FEATURES, featuresOnText, featuresAllText, -1);
+		tile(ui, x + (tileWidth + 8), top, tileWidth, HomeTileLabel.CONFIG, configName, null, configPrimary);
+		tile(ui, x + 2 * (tileWidth + 8), top, tileWidth, HomeTileLabel.THEME, themeName, null, -1);
+		tile(ui, x + 3 * (tileWidth + 8), top, tileWidth, HomeTileLabel.FRAME_RATE, fpsText, "fps", -1);
 	}
 
-	/** Draws a tile: a label, a value in bold, an optional smaller unit after it, and an optional swatch before the value. */
-	private void tile(Ui ui, int tx, int ty, int tileWidth, String label, String value, String unit, int swatch) {
+	/** Draws a tile: a label (shorter where the tile is narrow), a value in bold, an optional smaller unit after it, and an optional swatch before the value. */
+	private void tile(Ui ui, int tx, int ty, int tileWidth, HomeTileLabel label, String value, String unit, int swatch) {
 		Palette palette = ui.palette;
 		ui.rounded(tx, ty, tileWidth, TILE_HEIGHT, Radius.LG, palette.card());
 		ui.ring(tx, ty, tileWidth, TILE_HEIGHT, Radius.LG, 1, palette.cardBorder());
-		ui.textAtScaled(label, tx + PAD, ty + 7, TextScale.SMALL, palette.textSecondary());
+		String name = label.shown(ui.widthScaled(label.whole, TextScale.SMALL), tileWidth);
+		ui.textAtScaled(ui.fitScaled(name, HomeTileLabel.room(tileWidth), TextScale.SMALL), tx + HomeTileLabel.LEFT, ty + 7, TextScale.SMALL, palette.textSecondary());
 		int valueX = tx + PAD;
 		if (swatch >= 0) {
 			ui.circle(valueX + 9, ty + 26, 5, 0xFF000000 | configSecondary);
@@ -276,6 +289,6 @@ public final class HomeControl extends Control {
 		if (button != 0) {
 			return false;
 		}
-		return island.click(mouseX, mouseY, button) || changes.click(mouseX, mouseY);
+		return noticeHeight > 0 && notice.click(mouseX, mouseY) || island.click(mouseX, mouseY, button) || changes.click(mouseX, mouseY);
 	}
 }

@@ -14,7 +14,6 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 
@@ -59,7 +58,7 @@ public final class SkyMeteorDraw {
 					image.setPixelABGR(x + SIZE, y, 0xFF000000 | glow << 16 | glow << 8 | glow);
 				}
 			}
-			DynamicTexture texture = new DynamicTexture(() -> "Lumio meteor", image);
+			PictureTexture texture = new PictureTexture(() -> "Lumio meteor", image);
 			texture.upload();
 			Minecraft.getInstance().getTextureManager().register(SHEET, texture);
 			type = OutlineRenderTypes.light(SHEET);

@@ -486,19 +486,18 @@ final class CutoutWords {
 
 	/** The tones of a line of large words before an even background, as light as this all over (see the method below). */
 	static void tones(int first, int second, float behind, float busy, int[] out, int[] dimmed) {
-		tones(first, second, behind, behind, busy, LyricTones.LARGE_CONTRAST, LyricTones.LARGE_CONTRAST, out, dimmed);
+		tones(first, second, behind, busy, LyricTones.LARGE_CONTRAST, LyricTones.LARGE_CONTRAST, out, dimmed);
 	}
 
 	/**
-	 * The tones of a line before what lies behind it ({@link LyricTones}). Every tone keeps the hue of its color. On a dark background the free
-	 * words are a light tint, the word being sung white, and they glow; on a bright one they are deep and saturated, without a glow; where
-	 * neither reads well enough the tint gets a thin shadow ({@link Tone#SHADOW}, its strength in its alpha). Both kinds of tile carry white
+	 * The tones of a line before what lies behind it ({@link LyricTones}). Every tone keeps the hue of its color. The free
+	 * words are a light tint, the word being sung white, and they glow, whatever lies behind; where that is too bright for them they get a thin shadow
+	 * ({@link Tone#SHADOW}, its strength in its alpha). Both kinds of tile carry white
 	 * letters; a tile is told from what lies behind by its tone alone, which has no edge.
 	 *
 	 * @param first  the main color (the cover's first color, or the accent)
 	 * @param second a second color beside it
-	 * @param darkest   how light the darkest of what lies behind the line is (relative luminance, 0 to 1)
-	 * @param brightest how light the brightest of it is: the words must read against all of it
+	 * @param brightest how light the brightest of what lies behind the line is (relative luminance, 0 to 1): the words must read against all of it
 	 * @param busy      how much world surfaces there vary (their standard deviation); the sky never counts as busy
 	 * @param wordContrast  the contrast the words and the letters on tiles need at their size on the screen ({@link LyricTones#contrastFor})
 	 * @param smallContrast the same for the small words
@@ -506,51 +505,35 @@ final class CutoutWords {
 	 * @param dimmed receives them dimmed for a line already sung: moved toward what lies behind, never to less than
 	 *               {@link LyricTones#SUNG_CONTRAST} against it
 	 */
-	static void tones(int first, int second, float darkest, float brightest, float busy, float wordContrast, float smallContrast, int[] out, int[] dimmed) {
+	static void tones(int first, int second, float brightest, float busy, float wordContrast, float smallContrast, int[] out, int[] dimmed) {
 		int opaque = 0xFF000000 | first;
 		int other = 0xFF000000 | second;
-		// deep words only where they read against the darkest part; light ones then answer to the brightest part (with a shadow where needed)
-		boolean light = LyricTones.light(opaque, darkest, wordContrast);
-		float behind = light ? brightest : darkest;
-		int word;
-		int small;
-		int sung;
-		float shadow = 0f;
-		if (light) {
-			word = LyricTones.tint(opaque, behind, wordContrast);
-			small = LyricTones.tint(other, behind, smallContrast);
-			sung = LyricTones.WHITE;
-			shadow = Math.max(LyricTones.shadow(LyricTones.luminance(word), behind, busy, wordContrast),
-				LyricTones.shadow(LyricTones.luminance(small), behind, busy, smallContrast));
-		} else {
-			word = LyricTones.deep(opaque, behind, wordContrast);
-			small = LyricTones.deep(other, behind, smallContrast);
-			// the word being sung is the deepest
-			sung = LyricTones.deep(opaque, behind, Math.max(wordContrast, LyricTones.SUNG_DEEP_CONTRAST));
-		}
+		int word = LyricTones.tint(opaque, brightest, wordContrast);
+		int small = LyricTones.tint(other, brightest, smallContrast);
+		float shadow = Math.max(LyricTones.shadow(LyricTones.luminance(word), brightest, busy, wordContrast),
+			LyricTones.shadow(LyricTones.luminance(small), brightest, busy, smallContrast));
 		int symbol = small;
 		int letters = LyricTones.WHITE;
-		int dark = LyricTones.tile(opaque, behind, LyricTones.DARK_TILE_SHARE, wordContrast);
-		int pale = LyricTones.tile(opaque, behind, LyricTones.PALE_TILE_SHARE, wordContrast);
+		int dark = LyricTones.tile(opaque, brightest, LyricTones.DARK_TILE_SHARE, wordContrast);
+		int pale = LyricTones.tile(opaque, brightest, LyricTones.PALE_TILE_SHARE, wordContrast);
 		out[Tone.WORD.ordinal()] = word;
 		out[Tone.SMALL.ordinal()] = small;
 		out[Tone.SYMBOL.ordinal()] = symbol;
-		out[Tone.SUNG.ordinal()] = sung;
+		out[Tone.SUNG.ordinal()] = LyricTones.WHITE;
 		out[Tone.DARK_TILE.ordinal()] = dark;
 		out[Tone.PALE_TILE.ordinal()] = pale;
 		out[Tone.ON_DARK.ordinal()] = letters;
 		out[Tone.ON_PALE.ordinal()] = letters;
-		// a glow is light: on a bright background it would only wash the deep words out
-		out[Tone.GLOW.ordinal()] = light ? opaque : opaque & 0xFFFFFF;
+		out[Tone.GLOW.ordinal()] = opaque;
 		out[Tone.SHADOW.ordinal()] = alpha(LyricTones.SHADOW_COLOR, shadow);
 		// a free word is read against what lies behind with its shadow under it
-		float shaded = LyricTones.shaded(behind, shadow);
+		float shaded = LyricTones.shaded(brightest, shadow);
 		dimmed[Tone.WORD.ordinal()] = LyricTones.dim(word, shaded, LyricTones.SUNG_CONTRAST);
 		dimmed[Tone.SMALL.ordinal()] = LyricTones.dim(small, shaded, LyricTones.SUNG_CONTRAST);
 		dimmed[Tone.SYMBOL.ordinal()] = dimmed[Tone.SMALL.ordinal()];
 		dimmed[Tone.SUNG.ordinal()] = dimmed[Tone.WORD.ordinal()];
-		dimmed[Tone.DARK_TILE.ordinal()] = LyricTones.dimTile(dark, behind, letters);
-		dimmed[Tone.PALE_TILE.ordinal()] = LyricTones.dimTile(pale, behind, letters);
+		dimmed[Tone.DARK_TILE.ordinal()] = LyricTones.dimTile(dark, brightest, letters);
+		dimmed[Tone.PALE_TILE.ordinal()] = LyricTones.dimTile(pale, brightest, letters);
 		dimmed[Tone.ON_DARK.ordinal()] = letters;
 		dimmed[Tone.ON_PALE.ordinal()] = letters;
 		dimmed[Tone.GLOW.ordinal()] = alpha(out[Tone.GLOW.ordinal()], (out[Tone.GLOW.ordinal()] >>> 24) / 255f * LyricTones.DIM_KEEPS);

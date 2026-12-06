@@ -55,7 +55,7 @@ public final class TextFieldControl extends Control {
 		String shown;
 		int color = ui.palette.text();
 		if (value.isEmpty() && !focused) {
-			shown = "Not set";
+			shown = setting.whenEmpty();
 			color = ui.palette.textSecondary();
 		} else if (setting.secret() && !revealed) {
 			// secrets are masked, also while typed; only their presence and length (up to a point) are shown

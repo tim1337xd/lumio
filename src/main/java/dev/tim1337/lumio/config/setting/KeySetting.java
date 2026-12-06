@@ -1,5 +1,6 @@
 package dev.tim1337.lumio.config.setting;
 
+import dev.tim1337.lumio.api.feature.KeyPlace;
 import dev.tim1337.lumio.features.misc.keybinds.KeyCombo;
 import dev.tim1337.lumio.features.misc.keybinds.KeyCombos;
 
@@ -35,6 +36,20 @@ public class KeySetting extends Setting<Void> {
 		WORLD, SCREENS, TYPING
 	}
 
+	/** @return the place of a key an add-on names, as the main mod keeps it */
+	public static Where whereOf(KeyPlace place) {
+		return switch (place) {
+			case SCREENS -> Where.SCREENS;
+			case TYPING -> Where.TYPING;
+			case WORLD -> Where.WORLD;
+		};
+	}
+
+	/** @return the key a row sets: the row itself, or the key beside its button; null for any other row */
+	public static KeySetting in(Setting<?> row) {
+		return row instanceof KeySetting key ? key : row instanceof ButtonSetting button ? button.keySetting() : null;
+	}
+
 	/** How serious a conflict is: two of the mod's keys that would both act, or a key the game or another mod also uses. */
 	public enum Conflict {
 		NONE, OTHER, OWN
@@ -48,7 +63,8 @@ public class KeySetting extends Setting<Void> {
 	private static int version;
 
 	private final KeyMapping mapping;
-	private final Where where;
+	/** Where the key acts: one place, or more when its feature added it for several (in the world and in menus). */
+	private final List<Where> places = new ArrayList<>(1);
 	private Conflict conflict = Conflict.NONE;
 	private String conflictText;
 	/** What this key is used instead of in its menu: a quiet note, shown only while its field has the focus. */
@@ -67,7 +83,7 @@ public class KeySetting extends Setting<Void> {
 	public KeySetting(KeyMapping mapping, Where where) {
 		super(mapping.getName(), Component.translatable(mapping.getName()), null);
 		this.mapping = mapping;
-		this.where = where;
+		places.add(where);
 		ALL.add(this);
 	}
 
@@ -107,9 +123,29 @@ public class KeySetting extends Setting<Void> {
 		return this;
 	}
 
-	/** @return where the key acts */
-	public KeyClash.Context context() {
-		return new KeyClash.Context(where, where == Where.SCREENS ? menu : null);
+	/**
+	 * Lets the key act in one more place, so a feature that adds it for two places has one row for it, checked for conflicts in both.
+	 *
+	 * @return false for a key of one menu, which stays where it is
+	 */
+	public boolean alsoActs(Where where) {
+		if (menu != null) {
+			return false;
+		}
+		if (!places.contains(where)) {
+			places.add(where);
+			version++;
+		}
+		return true;
+	}
+
+	/** @return where the key acts, in the order its places were added */
+	public List<KeyClash.Context> contexts() {
+		List<KeyClash.Context> contexts = new ArrayList<>(places.size());
+		for (Where where : places) {
+			contexts.add(new KeyClash.Context(where, where == Where.SCREENS ? menu : null));
+		}
+		return contexts;
 	}
 
 	/** Under a key field while it waits for a key: what the field does then besides taking the key pressed. */
@@ -229,7 +265,7 @@ public class KeySetting extends Setting<Void> {
 		}
 		// the same keys conflict; a plain key and a combination with it do not (the combination wins while its keys are held)
 		KeyCombo own = combo();
-		KeyClash.Context context = context();
+		List<KeyClash.Context> contexts = contexts();
 		// each name once, in the order found: the mod's keys first, then the game's
 		Set<String> clashes = new LinkedHashSet<>();
 		Set<String> overridden = new LinkedHashSet<>();
@@ -238,7 +274,7 @@ public class KeySetting extends Setting<Void> {
 			if (other == this || other.mapping == mapping || !own.sameAs(other.combo())) {
 				continue;
 			}
-			KeyClash.Kind kind = KeyClash.between(context, other.context());
+			KeyClash.Kind kind = KeyClash.between(contexts, other.contexts());
 			String name = other.owner.isEmpty() ? other.labelText() : other.owner + " › " + other.labelText();
 			if (kind == KeyClash.Kind.BOTH) {
 				conflict = Conflict.OWN;
@@ -251,7 +287,7 @@ public class KeySetting extends Setting<Void> {
 			if (other == mapping || own(other) || !own.sameAs(comboOf(options, other))) {
 				continue;
 			}
-			KeyClash.Kind kind = KeyClash.between(context, actsInScreens(options, other) ? GAME_KEY_IN_MENUS : GAME_KEY);
+			KeyClash.Kind kind = KeyClash.between(contexts, actsInScreens(options, other) ? GAME_KEY_IN_MENUS : GAME_KEY);
 			String name = Component.translatable(other.getName()).getString();
 			if (kind == KeyClash.Kind.BOTH) {
 				if (conflict == Conflict.NONE) {
@@ -263,7 +299,7 @@ public class KeySetting extends Setting<Void> {
 			}
 		}
 		conflictText = KeyClash.conflictHint(clashes);
-		overrideText = KeyClash.overrideNote(overridden, context.menu());
+		overrideText = KeyClash.overrideNote(overridden, menu);
 	}
 
 	/**

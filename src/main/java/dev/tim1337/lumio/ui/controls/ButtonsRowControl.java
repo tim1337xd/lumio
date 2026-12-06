@@ -19,7 +19,7 @@ import java.util.List;
 
 /**
  * A card row with several buttons ({@link ButtonsRowSetting}): the title and a line under it on the left; on the right a small segmented choice and
- * the buttons, the main one in the accent, one that removes something in red. A highlighted row is tinted in the accent. A question asked by one of
+ * the buttons, the main one in the accent, one that removes something in red, and before them a color's swatch with its picker where the row has one. A highlighted row is tinted in the accent. A question asked by one of
  * its buttons opens as an opaque card under it, the page behind it dimmed: the title, what was found on its own lines, and under them a row with
  * the choice, Cancel and the confirming button; Esc or a click beside it cancels.
  */
@@ -53,6 +53,8 @@ public final class ButtonsRowControl extends Control {
 
 	private final ButtonsRowSetting setting;
 	private final Runnable onChanged;
+	/** The swatch of the row's color, or null. */
+	private final ColorSwatchControl swatch;
 	private final List<int[]> buttonBoxes = new ArrayList<>();
 	private final List<SettingRows.Button> shownButtons = new ArrayList<>();
 	private final List<int[]> segmentBoxes = new ArrayList<>();
@@ -78,6 +80,7 @@ public final class ButtonsRowControl extends Control {
 	public ButtonsRowControl(ButtonsRowSetting setting, Runnable onChanged) {
 		this.setting = setting;
 		this.onChanged = onChanged;
+		this.swatch = setting.color() == null ? null : new ColorSwatchControl(setting.color(), null, onChanged);
 	}
 
 	/** Asks a question under the row whose button is running now (or the last one that asked). */
@@ -118,7 +121,8 @@ public final class ButtonsRowControl extends Control {
 		ui.rounded(x, y, width, height, Radius.LG, highlighted ? Ui.mix(palette.card(), ui.accent, HIGHLIGHT_FILL) : palette.card());
 		ui.ring(x, y, width, height, Radius.LG, 1, highlighted ? ui.accent : palette.cardBorder());
 		// the buttons beside the text, or on their own line under it where they would leave it too little room
-		int controls = 0;
+		int swatchWidth = swatch == null ? 0 : swatch.naturalWidth(ui);
+		int controls = swatch == null ? 0 : swatchWidth + BUTTON_GAP;
 		for (SettingRows.Button button : setting.buttons()) {
 			controls += Math.round(ui.widthScaled(button.label(), TextScale.BODY)) + 2 * BUTTON_PAD + BUTTON_GAP;
 		}
@@ -142,6 +146,11 @@ public final class ButtonsRowControl extends Control {
 			buttonBoxes.addFirst(box);
 			shownButtons.addFirst(button);
 			right = box[0] - BUTTON_GAP;
+		}
+		if (swatch != null) {
+			swatch.place(ui, right - swatchWidth, buttonsMiddle - ColorSwatchControl.HEIGHT / 2, swatchWidth);
+			swatch.render(ui, mouseX, mouseY);
+			right = swatch.left() - BUTTON_GAP;
 		}
 		segmentBoxes.clear();
 		EnumSetting<?> inline = setting.inline();
@@ -241,8 +250,12 @@ public final class ButtonsRowControl extends Control {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		if (isOverlayOpen()) {
+		if (asks()) {
 			return clickQuestion(mouseX, mouseY);
+		}
+		// an open picker gets every click first, as its popup lies over the other rows
+		if (swatch != null && swatch.mouseClicked(mouseX, mouseY, button)) {
+			return true;
 		}
 		if (button != ScreenInput.LEFT || !contains(mouseX, mouseY)) {
 			return false;
@@ -279,20 +292,44 @@ public final class ButtonsRowControl extends Control {
 
 	// ------------------------------------------------------------------------------------------------ the question
 
-	@Override
-	public boolean isOverlayOpen() {
+	private boolean asks() {
 		return question != null && asking == this;
 	}
 
 	@Override
+	public boolean isOverlayOpen() {
+		return asks() || swatch != null && swatch.isOverlayOpen();
+	}
+
+	@Override
 	public boolean wantsKeyboard() {
-		return isOverlayOpen();
+		return asks() || swatch != null && swatch.wantsKeyboard();
+	}
+
+	@Override
+	public boolean mouseDragged(double mouseX, double mouseY) {
+		return swatch != null && swatch.mouseDragged(mouseX, mouseY);
+	}
+
+	@Override
+	public void mouseReleased(double mouseX, double mouseY) {
+		if (swatch != null) {
+			swatch.mouseReleased(mouseX, mouseY);
+		}
+	}
+
+	@Override
+	public boolean charTyped(int codepoint) {
+		return swatch != null && swatch.charTyped(codepoint);
 	}
 
 	@Override
 	public void renderOverlay(Ui ui, int mouseX, int mouseY) {
+		if (swatch != null && swatch.isOverlayOpen()) {
+			swatch.renderOverlay(ui, mouseX, mouseY);
+		}
 		SettingRows.Question asked = question;
-		if (asked == null) {
+		if (asked == null || !asks()) {
 			return;
 		}
 		Palette palette = ui.palette;
@@ -387,8 +424,8 @@ public final class ButtonsRowControl extends Control {
 
 	@Override
 	public boolean keyPressed(int key, int modifiers) {
-		if (!isOverlayOpen()) {
-			return false;
+		if (!asks()) {
+			return swatch != null && swatch.keyPressed(key, modifiers);
 		}
 		if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
 			SettingRows.Question asked = question;
@@ -402,8 +439,11 @@ public final class ButtonsRowControl extends Control {
 	/** Esc or leaving the page: the question goes unanswered, and nothing changes. */
 	@Override
 	public void loseFocus() {
-		if (isOverlayOpen()) {
+		if (asks()) {
 			close();
+		}
+		if (swatch != null) {
+			swatch.loseFocus();
 		}
 	}
 

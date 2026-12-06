@@ -1,5 +1,6 @@
 package dev.tim1337.lumio.config;
 
+import dev.tim1337.lumio.util.DataFiles;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +27,7 @@ import net.fabricmc.loader.api.FabricLoader;
  * <ul>
  *   <li>before the first write of a session the file as it was is kept beside it ({@code config.bak}), and a file that could not be read at all is kept
  *   as {@code config.unreadable.bak}, so nothing the player set is ever lost to a write;</li>
+ *   <li>before the first write after an add-on's step changed what was read, the file as it was is kept once more, for good;</li>
  *   <li>when another game changed the file since this one read or wrote it (two games of the same instance), only what this game changed is
  *   written over it, so neither undoes the other's changes;</li>
  *   <li>every write is logged with the instance, the version of the game, each value changed (old → new, private ones hidden) and who saved.</li>
@@ -39,13 +41,23 @@ final class ConfigFiles {
 	/** The text of each file as this game last read or wrote it: what another game changed is told apart from it. */
 	private static final Map<Path, String> KNOWN = new ConcurrentHashMap<>();
 	private static final Set<Path> BACKED_UP = ConcurrentHashMap.newKeySet();
+	/** What an add-on's step changed, as it was read: written beside the settings file before the first save, by the copy's file. */
+	private static final Map<Path, Original> ORIGINALS = new ConcurrentHashMap<>();
+
+	private record Original(Path of, String text) {
+	}
 
 	private ConfigFiles() {
 	}
 
-	/** @return the text of a settings file, or null when there is none; remembered as what this game knows of it */
+	/** @return the text of a settings file, or null when there is none (or one far too large, moved aside); remembered as what this game knows of it */
 	static String read(Path file) throws IOException {
 		if (!Files.exists(file)) {
+			return null;
+		}
+		if (Files.size(file) > DataFiles.MOST_FILE_BYTES) {
+			// far larger than settings ever are: not read, so it cannot fill the memory at the start; it is moved aside, and the defaults are used
+			DataFiles.moveAside(file);
 			return null;
 		}
 		String text = Files.readString(file);
@@ -53,14 +65,32 @@ final class ConfigFiles {
 		return text;
 	}
 
+	/**
+	 * Has the file as it was read kept beside it ({@code lumio-skyblock.before-<step>.bak}) before this game first writes it: an add-on's step changed
+	 * what is in it. Kept once per step: a copy that is there already is the older one and stays.
+	 */
+	static void keepBeforeUpgrade(Path file, String step) {
+		String text = KNOWN.get(file);
+		if (text != null) {
+			ORIGINALS.put(sibling(file, ".before-" + step + ".bak"), new Original(file, text));
+		}
+	}
+
+	private static void writeOriginals(Path file) throws IOException {
+		for (Map.Entry<Path, Original> kept : ORIGINALS.entrySet()) {
+			if (!kept.getValue().of().equals(file)) {
+				continue;
+			}
+			if (!Files.exists(kept.getKey())) {
+				ModFiles.writeAtomically(kept.getKey(), kept.getValue().text());
+			}
+			ORIGINALS.remove(kept.getKey());
+		}
+	}
+
 	/** Keeps a copy of a file that could not be read, before anything is written over it. */
 	static void keepUnreadable(Path file) {
-		try {
-			Files.copy(file, sibling(file, ".unreadable.bak"), StandardCopyOption.REPLACE_EXISTING);
-			Logs.warn("Kept the settings file that could not be read as {}", sibling(file, ".unreadable.bak").getFileName());
-		} catch (IOException | RuntimeException e) {
-			Logs.warn("Could not keep a copy of {}", file.getFileName(), e);
-		}
+		DataFiles.setAside(file, "no settings could be read from it");
 	}
 
 	/**
@@ -69,6 +99,7 @@ final class ConfigFiles {
 	 * @param caller who asked for the save, for the log
 	 */
 	static void write(Path file, String text, String caller) throws IOException {
+		writeOriginals(file);
 		String disk = Files.exists(file) ? Files.readString(file) : null;
 		String known = KNOWN.get(file);
 		String result = text;
@@ -150,8 +181,18 @@ final class ConfigFiles {
 		if (value == null) {
 			return "(none)";
 		}
-		if (FeatureManager.isPrivate(feature, key)) {
+		if (SharedConfig.isPrivate(feature, key)) {
 			return "(private)";
+		}
+		// a whole section seen for the first time is shown with its settings: the private ones inside it stay hidden too
+		if (feature == null && value instanceof JsonObject section) {
+			JsonObject masked = section.deepCopy();
+			for (String inner : section.keySet()) {
+				if (SharedConfig.isPrivate(key, inner)) {
+					masked.addProperty(inner, "(private)");
+				}
+			}
+			value = masked;
 		}
 		String text = value.toString();
 		return text.length() > MOST_VALUE_CHARS ? text.substring(0, MOST_VALUE_CHARS) + "…" : text;

@@ -284,7 +284,9 @@ public class SkyFeature extends Feature {
 
 	private final BooleanSetting showSun = add(new BooleanSetting("show_sun", Component.literal("Sun"), true), SHOW);
 	private final BooleanSetting showMoon = add(new BooleanSetting("show_moon", Component.literal("Moon"), true), SHOW);
-	private final BooleanSetting showStars = add(new BooleanSetting("show_stars", Component.literal("Stars"), true), SHOW);
+	private final BooleanSetting showStars = add(new BooleanSetting("show_stars", Component.literal("Game's stars"), true), SHOW);
+	/** The three as one row of chips; each is saved on its own. */
+	private final MultiSelectSetting shows = add(new MultiSelectSetting("sky_shows", Component.literal("In the sky"), List.of(showSun, showMoon, showStars)).asChips().viewOnly(), SHOW);
 	private final EnumSetting<SkyLook.When> when = add(new EnumSetting<>("when", Component.literal("When"), SkyLook.When.NIGHT, SkyLook.When::displayName, EnumSetting.Style.SEGMENTED), LOOK);
 	private final EnumSetting<Quality> quality = add(new EnumSetting<>("quality", Component.literal("Quality"), Quality.AUTO, Quality::displayName, EnumSetting.Style.SEGMENTED), LOOK,
 		"Auto measures the sky and picks a level");
@@ -314,6 +316,7 @@ public class SkyFeature extends Feature {
 	private final BooleanSetting moltenSun = add(new BooleanSetting("molten_sun", Component.literal("Sun"), false), MOLTEN);
 	private final BooleanSetting moltenMoon = add(new BooleanSetting("molten_moon", Component.literal("Moon"), false), MOLTEN);
 	private final BooleanSetting moltenStars = add(new BooleanSetting("molten_stars", Component.literal("Stars"), false), MOLTEN);
+	private final MultiSelectSetting moltenShows = add(new MultiSelectSetting("molten_shows", Component.literal("Shown"), List.of(moltenSun, moltenMoon, moltenStars)).asChips().viewOnly(), MOLTEN);
 	private final SkyLook.Slew moltenShown = new SkyLook.Slew(MOLTEN_FADE_SECONDS);
 
 	/** The sky opacity as last computed. */
@@ -348,10 +351,10 @@ public class SkyFeature extends Feature {
 		autoQualityMemory.visibleWhen(() -> false);
 		when.visibleWhen(() -> style.get() != SkyLook.Style.CLOUDS && style.get() != SkyLook.Style.MOLTEN);
 		// Molten's rows only with Molten; what it replaces (the night sky, the other styles' sun and moon switches) only without it; the quality is for all
-		for (Setting<?> row : List.of(moltenColor, moltenSpeed, moltenBrightness, moltenLines, moltenThickness, moltenGlow, moltenPulses, moltenTint, moltenThunder, moltenSun, moltenMoon, moltenStars)) {
+		for (Setting<?> row : List.of(moltenColor, moltenSpeed, moltenBrightness, moltenLines, moltenThickness, moltenGlow, moltenPulses, moltenTint, moltenThunder, moltenSun, moltenMoon, moltenStars, moltenShows)) {
 			row.visibleWhen(this::moltenChosen);
 		}
-		for (Setting<?> row : List.of(starDensity, milkyWay, moonGlow, showSun, showMoon, showStars)) {
+		for (Setting<?> row : List.of(starDensity, milkyWay, moonGlow, showSun, showMoon, showStars, shows)) {
 			row.visibleWhen(() -> !moltenChosen());
 		}
 		brightness.visibleWhen(() -> auroraChoosable() || starsChoosable());
@@ -1112,11 +1115,6 @@ public class SkyFeature extends Feature {
 	@Override
 	public void pageLeft() {
 		previewLook = PreviewLook.AUTO;
-	}
-
-	@Override
-	public boolean neverTabbed() {
-		return true;
 	}
 
 	/** @return the preview's line on the style chosen */

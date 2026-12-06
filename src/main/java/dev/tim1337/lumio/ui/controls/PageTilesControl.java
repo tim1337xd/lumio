@@ -19,6 +19,8 @@ import java.util.List;
  */
 public final class PageTilesControl extends Control {
 	private static final int TILE_HEIGHT = 44;
+	/** Half the height of a tile's name, to set the tag on its middle. */
+	private static final float NAME_HALF_HEIGHT = 4f;
 	private static final int GAP = 8;
 	/** Tiles narrower than this would cut their text: the grid uses fewer columns then. */
 	private static final int MIN_TILE_WIDTH = 170;
@@ -131,6 +133,11 @@ public final class PageTilesControl extends Control {
 			int room = tx + tileWidth - PAD - 12 - textX;
 			String name = ui.fit(page.nameText(), room);
 			ui.textAtScaledBold(name, textX, ty + 9, 1f, palette.text());
+			float nameRight = textX + ui.boldWidthScaled(name, 1f);
+			if (page.isWorkInProgress() && nameRight + WorkTag.room(ui) <= textX + room) {
+				// a page still being tested: the tag after its name
+				WorkTag.drawAfter(ui, nameRight, ty + 9 + NAME_HALF_HEIGHT);
+			}
 			ui.textAtScaled(ui.fitScaled(count(i), room, TextScale.SMALL), textX, ty + 25, TextScale.SMALL, palette.textSecondary());
 			var pose = ui.graphics.pose();
 			pose.pushMatrix();

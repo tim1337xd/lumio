@@ -10,6 +10,7 @@ import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.FeatureManager;
 import dev.tim1337.lumio.config.setting.Setting;
 import dev.tim1337.lumio.hud.HudSimulation;
+import dev.tim1337.lumio.render.PictureTexture;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -21,7 +22,6 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
@@ -76,12 +76,11 @@ public class HudEditScreen extends Screen {
 	static final float FINE_SIZE_STEP = 0.01f;
 	/** How long the size stays in view after the wheel moved it, for an element that is not selected. */
 	private static final long SIZE_SHOWN_NANOS = 1_200_000_000L;
-	private static final float FIT_TOAST_SECONDS = 2.5f;
 	private static final int CHIP_HEIGHT = 14;
-	/** The "preview" tag on example panels: its height, padding and inset from the panel's top-right corner. */
+	/** The "preview" tag on example panels: its height, padding and gap to the panel, outside it (2026-11-29: inside it covered the content). */
 	private static final int PREVIEW_TAG_HEIGHT = 11;
 	private static final int PREVIEW_TAG_PAD = 4;
-	private static final int PREVIEW_TAG_INSET = 3;
+	private static final int PREVIEW_TAG_GAP = 2;
 	private static final int BAR_HEIGHT = 20;
 	/** How long an element picked in the list pulses on screen. */
 	private static final long PULSE_NANOS = 1_200_000_000L;
@@ -335,7 +334,8 @@ public class HudEditScreen extends Screen {
 
 	/** The editor's grid over a screen that is not the editor (an add-on's panels being dragged), as faint as while dragging here. */
 	public static void drawDragGrid(Ui ui, int width, int height) {
-		drawGrid(ui, width, height, GRID_DOT_DRAGGING);
+		// faded with the window's opacity, as everything else drawn: an add-on fades the grid in and out around a drag (2026-11-30, the item window)
+		drawGrid(ui, width, height, Ui.withOpacity(GRID_DOT_DRAGGING, dev.tim1337.lumio.api.experimental.draw.Draw.alpha()));
 	}
 
 	private static void drawGrid(Ui ui, int width, int height, int dotColor) {
@@ -381,7 +381,7 @@ public class HudEditScreen extends Screen {
 					}
 				}
 			}
-			textures.register(id, new DynamicTexture(() -> "Lumio HUD editor grid", image));
+			textures.register(id, new PictureTexture(() -> "Lumio HUD editor grid", image));
 			gridTile = id;
 			gridTileScale = guiScale;
 			gridTileStep = step;
@@ -431,15 +431,12 @@ public class HudEditScreen extends Screen {
 	/** Draws the chip above the element: its name, and its size while it is resized (by its corner, or by the wheel a moment ago). */
 	private void drawChip(Ui ui, EditableHud element, int x, int y, int w, int h, float lit) {
 		boolean sizing = dragged == element && resizing || sizeShown == element && System.nanoTime() <= sizeShownUntil;
-		if (element != chipElement || element.hudScale() != chipScale || sizing != chipSizing || element.hudAutoFit() != chipFit
-			|| element.hudFitMoved() != chipMoved) {
-			chipFit = element.hudAutoFit();
-			chipMoved = element.hudFitMoved();
+		if (element != chipElement || element.hudScale() != chipScale || sizing != chipSizing) {
 			chipElement = element;
 			chipScale = element.hudScale();
 			chipSizing = sizing;
 			String note = element.hudSizeNote();
-			chipText = HudEditLabel.text(element.hudName(), sizing, note != null ? note : sizeText(chipScale) + fitNote(element));
+			chipText = HudEditLabel.text(element.hudName(), sizing, note != null ? note : sizeText(chipScale));
 		}
 		int chipWidth = ui.width(chipText) + 16;
 		int chipX = Mth.clamp(x + w / 2 - chipWidth / 2, 4, width - chipWidth - 4);
@@ -450,18 +447,6 @@ public class HudEditScreen extends Screen {
 	}
 
 	private boolean chipSizing;
-	private float chipFit = 1f;
-	private boolean chipMoved;
-
-	/** @return the chip's note when the auto-fit shrinks or moves the element on this screen: "  ·  fitted 0.72×", "  ·  moved to fit" */
-	private static String fitNote(EditableHud element) {
-		boolean shrunk = element.hudAutoFit() < dev.tim1337.lumio.hud.HudFit.KEPT;
-		if (!shrunk && !element.hudFitMoved()) {
-			return "";
-		}
-		return "  ·  " + (shrunk ? "fitted " + sizeText(element.hudScale() * element.hudAutoFit()) : "") + (shrunk && element.hudFitMoved() ? ", " : "")
-			+ (element.hudFitMoved() ? "moved to fit" : "");
-	}
 
 	/** @return a size as the editor shows it: "1.10×" */
 	static String sizeText(float scale) {
@@ -477,8 +462,10 @@ public class HudEditScreen extends Screen {
 			}
 			int[] box = element.hudBounds();
 			int tagWidth = ui.width(HudEditPreview.TAG) + 2 * PREVIEW_TAG_PAD;
-			int tagX = Mth.clamp(box[0] + box[2] - tagWidth - PREVIEW_TAG_INSET, 2, width - tagWidth - 2);
-			int tagY = Mth.clamp(box[1] + PREVIEW_TAG_INSET, 2, height - PREVIEW_TAG_HEIGHT - 2);
+			// above the panel's top right corner, outside it, so it never covers what the panel shows; at the top edge of the screen below its bottom right
+			int tagX = Mth.clamp(box[0] + box[2] - tagWidth, 2, width - tagWidth - 2);
+			int above = box[1] - PREVIEW_TAG_GAP - PREVIEW_TAG_HEIGHT;
+			int tagY = above >= 2 ? above : Mth.clamp(box[1] + box[3] + PREVIEW_TAG_GAP, 2, height - PREVIEW_TAG_HEIGHT - 2);
 			ui.rounded(tagX, tagY, tagWidth, PREVIEW_TAG_HEIGHT, Radius.box(PREVIEW_TAG_HEIGHT), Ui.withOpacity(ui.palette.popup(), 0.9f));
 			ui.ring(tagX, tagY, tagWidth, PREVIEW_TAG_HEIGHT, Radius.box(PREVIEW_TAG_HEIGHT), 1, Ui.withOpacity(ui.accent, 0.8f));
 			ui.textMiddle(HudEditPreview.TAG, tagX + PREVIEW_TAG_PAD, tagY + PREVIEW_TAG_HEIGHT / 2, ui.palette.text());
@@ -851,24 +838,6 @@ public class HudEditScreen extends Screen {
 		FeatureManager.saveSoon();
 		sizeShown = element;
 		sizeShownUntil = System.nanoTime() + SIZE_SHOWN_NANOS;
-	}
-
-	/**
-	 * "Fit to screen": makes the auto-fit's places and sizes of every element the player's own, as one undo step, so the layout fits this screen
-	 * without the fit having to move anything.
-	 */
-	void fitToScreen() {
-		Feature[] features = elements.stream().map(EditableHud::hudFeature).filter(java.util.Objects::nonNull).distinct().toArray(Feature[]::new);
-		history.begin(features);
-		int changed = 0;
-		for (EditableHud element : elements) {
-			changed += element.hudApplyFit() ? 1 : 0;
-		}
-		history.finish();
-		dev.tim1337.lumio.hud.HudAutoFit.invalidate();
-		FeatureManager.saveSoon();
-		Toasts.brief("sliders", "Fit to screen", changed == 0 ? "Everything already fits this screen"
-			: changed == 1 ? "1 element now fits this screen" : changed + " elements now fit this screen", FIT_TOAST_SECONDS);
 	}
 
 	/** Puts every element back to its place, size and look, as one undo step; asked first. */

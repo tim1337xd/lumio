@@ -32,7 +32,7 @@ public final class DropdownControl<E extends Enum<E>> extends ListDropdownContro
 
 	@Override
 	protected int selectedIndex() {
-		return choices.indexOf(setting.get());
+		return setting.chosenIndex();
 	}
 
 	@Override

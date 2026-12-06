@@ -71,6 +71,7 @@ public class ArrowTrailFeature extends Feature {
 	private final EnumSetting<TrailLook.OwnColors> pearlColors = add(new EnumSetting<>("pearl_colors", Component.literal("Color"), TrailLook.OwnColors.SAME, TrailLook.OwnColors::displayName), PEARLS);
 	private final ColorSetting pearlColor = add(new ColorSetting("pearl_color", Component.literal("Custom color"), 0xA050FF).withOpacity(1f), PEARLS);
 	private final FloatSetting fadeTime = add(new FloatSetting("fade_time", Component.literal("Duration"), 250f, 0f, 800f, 0).unit(" ms"), ALL);
+	/** How far away a trail still shows, in blocks, and the most trails at once. */
 	private final FloatSetting range = add(new FloatSetting("range", Component.literal("Max distance"), 48f, 16f, 128f, 0), ALL);
 	private final FloatSetting maxArrows = add(new FloatSetting("max_arrows", Component.literal("Max trails"), 40f, 5f, 150f, 0), ALL);
 

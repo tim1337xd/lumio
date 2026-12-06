@@ -90,7 +90,7 @@ public final class LyricSprites {
 	private static final float SHIFT_X = 4.5f;
 	/** The glow is the text blurred twice: a tight light hugging the glyphs and a wide soft one around it. Blur radii in units. */
 	private static final float GLOW_TIGHT = 1.3f;
-	private static final float GLOW_WIDE = 3.3f;
+	private static final float GLOW_WIDE = 4.4f;
 	/** How much the glyphs are thinned, in units: the width of the stroke removed from their edges. */
 	private static final float THIN = 0.7f;
 
@@ -454,6 +454,43 @@ public final class LyricSprites {
 				return;
 			}
 			quad(consumer, pose, left + a, top, left + b, top + CELL, 0f, a * SCALE / TEX_W, v0 / TEX_H, b * SCALE / TEX_W, v1 / TEX_H, color);
+		}
+
+		/**
+		 * Emits the glow of one word of a row, as strong as it is in the whole row's glow and gone softly over the space to each side, so nothing of it lies
+		 * around the next word.
+		 *
+		 * @param from where the word starts and ({@code to}) ends among the row's characters
+		 */
+		public void emitWordGlow(PoseStack.Pose pose, VertexConsumer consumer, int k, int from, int to, int color) {
+			if (k < 0 || k >= rows.size() || to <= from) {
+				return;
+			}
+			Row row = rows.get(k);
+			int length = row.text().length();
+			float full = row.width() + 2 * PAD;
+			float a = PAD + edgeX(row, Math.min(from, length));
+			float b = PAD + edgeX(row, Math.min(to, length));
+			float before = from <= 0 ? a : a - edgeX(row, from) + edgeX(row, from - 1);
+			float after = to >= length ? b : b - edgeX(row, to) + edgeX(row, to + 1);
+			float left = rowLeft(k) - PAD;
+			float top = rowBaseline(k) - BASELINE - TEXT_TOP;
+			float v0 = k * CELL_PX / (float) TEX_H;
+			float v1 = (k + 1) * CELL_PX / (float) TEX_H;
+			float unit = SCALE / TEX_W;
+			int none = color & 0xFFFFFF;
+			if (from <= 0) {
+				a = 0f;
+			} else {
+				quadGradient(consumer, pose, left + before, top, left + a, top + CELL, 0f, before * unit, v0, a * unit, v1, none, color);
+			}
+			if (to >= length) {
+				b = full;
+			}
+			quad(consumer, pose, left + a, top, left + b, top + CELL, 0f, a * unit, v0, b * unit, v1, color);
+			if (to < length) {
+				quadGradient(consumer, pose, left + b, top, left + after, top + CELL, 0f, b * unit, v0, after * unit, v1, color, none);
+			}
 		}
 
 		/** @return where a row's glyphs start, from the line's center, in text units */
@@ -1031,7 +1068,7 @@ public final class LyricSprites {
 		int[] glow = new int[GLOW_W * GLOW_H];
 		for (int index = 0; index < glow.length; index++) {
 			// combine both lights, boost them slightly and soft-clip the top so it does not saturate into a flat plateau
-			float light = tight[index] * 1.7f + wide[index] * 2.6f;
+			float light = tight[index] * 1.7f + wide[index] * 3.2f;
 			glow[index] = Math.min(255, Math.round((1f - (float) Math.exp(-light)) * 255f));
 		}
 		return new Baked(rows, MipTexture.levels(letters, TEX_W, textHeight, MipTexture.levelsFor(TEX_W, TEX_H, MOST_LEVELS)),

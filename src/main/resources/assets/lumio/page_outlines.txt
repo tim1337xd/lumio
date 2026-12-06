@@ -1,35 +1,33 @@
 # How the pages are laid out: features | Main, Advanced or Page <title> @<icon> (a sub-page, opened from the page's overview; icon on its first row) | group | key | name.  An optional last column: the tooltip, a longer explanation shown on hover of the name. See PageOutline. The saved keys stay; only rows and names move.
 
 # Chat, its own page in the sidebar
+chat | Main | Added | clock | Time
+chat | Main | Added | seconds
+chat | Main | Added | heads | Player heads
+chat | Main | Added | stripe
+chat | Main | Added | highlight | Highlight my name
+chat | Main | Added | compact | Collapse repeats | | x2 x3
+chat | Main | Tabs | tabs
+chat | Main | Tabs | tab_order | Tabs
 chat | Main | Look | background
 chat | Main | Look | width_mode | Width
 chat | Main | Look | width | Fixed width
 chat | Main | Look | max_width
 chat | Main | Look | height_lines | Height
 chat | Main | Look | chat_size | Text size
-chat | Main | Added | clock | Time
-chat | Main | Added | heads | Player heads
-chat | Main | Added | stripe
-chat | Main | Added | highlight | Highlight my name
-chat | Main | Added | compact | Collapse repeats (x2)
-chat | Main | Tabs | tabs
-chat | Main | Tabs | tab_order | Tabs
-chat | Advanced | Look | line_spacing
-chat | Advanced | Look | fade_after
-chat | Advanced | Added | seconds
 chat | Advanced | Added | stripe_party
 chat | Advanced | Added | stripe_guild
 chat | Advanced | Added | stripe_private
 chat | Advanced | Added | highlight_words
 chat | Advanced | Added | hover_actions | Copy and Reply
-chat | Advanced | Added | links
 chat | Advanced | Added | copy | Right-click copies
 chat | Advanced | Tabs | accent
 chat | Advanced | Tabs | glow
 chat | Advanced | Tabs | history
-chat | Advanced | Tabs | search | Search
 chat | Advanced | Tabs | own_tabs
 chat | Advanced | Tabs | tabs_size
+chat | Advanced | Look | line_spacing
+chat | Advanced | Look | fade_after
 
 # Status bars
 status_bars | Main | Bars | bars_row
@@ -37,7 +35,7 @@ status_bars | Main | Numbers | text_size
 status_bars | Main | Numbers | maximum | Maximum
 status_bars | Main | General | hide_vanilla | Hide game bars
 status_bars | Main | General | low_health_edge | Low health edge
-status_bars | Main | Appearance | look_row
+status_bars | Main | Look | look_row
 status_bars | Advanced | Shows | show_defense
 status_bars | Advanced | Shows | show_absorption
 status_bars | Advanced | Shows | show_overflow_mana
@@ -60,15 +58,15 @@ status_bars | Advanced | Colors | absorption_color
 status_bars | Advanced | Colors | overflow_color
 
 # Scoreboard
-scoreboard_hud | Main | Look | style | Style
 scoreboard_hud | Main | Shows | show_title
 scoreboard_hud | Main | Shows | show_address
 scoreboard_hud | Main | Shows | show_scores
-scoreboard_hud | Main | Size | max_rows
-scoreboard_hud | Main | Size | max_width
 scoreboard_hud | Main | Lines | lines_row
 scoreboard_hud | Main | Lines | lines_chips
-scoreboard_hud | Main | Appearance | look_row
+scoreboard_hud | Main | Look | style | Style
+scoreboard_hud | Main | Look | max_rows
+scoreboard_hud | Main | Look | max_width
+scoreboard_hud | Main | Look | look_row
 
 # Main menu
 menus | Main | Main menu | main_menu | Style
@@ -84,7 +82,6 @@ menus | Main | Background | follow_time
 menus | Main | Background | world_quality | | Low: a third of the size, no shadows. Balanced: half the size. High: the full size.
 menus | Main | Servers | keep_server_packs_row | Keep server packs
 menus | Advanced | Main menu | list_style
-menus | Advanced | Main menu | song_cover
 menus | Advanced | Background | stars_color
 menus | Advanced | Background | stars_pulse
 menus | Advanced | Background | stars_size
@@ -108,9 +105,7 @@ sky | Page Molten | Molten | molten_glow | Glow size
 sky | Page Molten | Molten | molten_pulses | Pulses
 sky | Page Molten | Molten | molten_tint | Tint the world | The sky's light on the world takes on its color.
 sky | Page Molten | Molten | molten_thunder | Flash with thunder
-sky | Page Molten | In the sky | molten_sun | Sun
-sky | Page Molten | In the sky | molten_moon | Moon
-sky | Page Molten | In the sky | molten_stars | Stars
+sky | Page Molten | In the sky | molten_shows
 sky | Page Clouds @layers | Clouds | cloud_style | Style | Independent of the game's cloud options. Game keeps the blocky shapes.
 sky | Page Clouds | Clouds | cloud_cover | Cover
 sky | Page Clouds | Clouds | cloud_layers
@@ -146,9 +141,7 @@ sky | Page Weather @bolt | Weather | weather_follows | | Rain turns the clouds i
 sky | Page Weather | Weather | lightning_when | Lightning
 sky | Page Weather | Weather | lightning_often | How often
 sky | Page Weather | Weather | rain_darkness
-sky | Page Shows @eye | Shows | show_sun
-sky | Page Shows | Shows | show_moon
-sky | Page Shows | Shows | show_stars | Game's stars
+sky | Page Shows @eye | Shows | sky_shows
 
 # Ambience (Weather in the sidebar)
 ambience | Main | Look | mode
@@ -174,13 +167,13 @@ arrow_trails | Main | Look | color_source
 arrow_trails | Main | Look | color
 arrow_trails | Main | Look | length
 arrow_trails | Main | Look | width
+arrow_trails | Main | Look | fade_time
 arrow_trails | Advanced | Arrows | arrow_style
 arrow_trails | Advanced | Arrows | arrow_colors
 arrow_trails | Advanced | Arrows | arrow_color
 arrow_trails | Advanced | Ender pearls | pearl_style
 arrow_trails | Advanced | Ender pearls | pearl_colors
 arrow_trails | Advanced | Ender pearls | pearl_color
-arrow_trails | Advanced | All trails | fade_time
 arrow_trails | Advanced | All trails | max_arrows
 arrow_trails | Advanced | All trails | range
 
@@ -191,19 +184,18 @@ walk_effects | Main | Effect | reach
 walk_effects | Main | Effect | intensity
 walk_effects | Main | When | trigger | Show on
 walk_effects | Main | When | sprint_only
-walk_effects | Advanced | General | glow
 
 # Held item outline
+held_item_outline | Main | Where | shows_on
+held_item_outline | Main | Where | affects | Chosen
+held_item_outline | Main | Where | arm_first_person
 held_item_outline | Main | Look | mode
 held_item_outline | Main | Look | echo_length
+held_item_outline | Main | Look | echo_shimmer
 held_item_outline | Main | Look | color_source
 held_item_outline | Main | Look | color
 held_item_outline | Main | Look | glow_strength
 held_item_outline | Main | Look | width
-held_item_outline | Main | Where | arm_first_person
-held_item_outline | Main | Where | shows_on
-held_item_outline | Main | Where | affects | Chosen
-held_item_outline | Advanced | Echo | echo_shimmer
 
 # Held item
 held_item_transform | Main | Size | size
@@ -213,36 +205,34 @@ held_item_transform | Main | Size | size_z
 held_item_transform | Main | Size | show_hand
 held_item_transform | Main | Motion | swing_look
 held_item_transform | Main | Motion | swing_rate
+held_item_transform | Main | Motion | ignore_haste
 held_item_transform | Main | Motion | equip_animation
 held_item_transform | Main | Server items | bow_pose | | A server's bow that would lie flat in the hand like paper is held like the game's bow.
-held_item_transform | Advanced | Swing | ignore_haste
 
 # Block overlay
+block_overlay | Main | While mining | show_breaking
+block_overlay | Main | While mining | break_pulse
 block_overlay | Main | Look | mode
 block_overlay | Main | Look | color_source
 block_overlay | Main | Look | color
 block_overlay | Main | Look | line_width
 block_overlay | Main | Look | fill_opacity
 block_overlay | Main | Look | shader_speed
-block_overlay | Main | While mining | show_breaking
-block_overlay | Main | While mining | break_pulse
-block_overlay | Main | Shape | full_block
+block_overlay | Main | Look | full_block
 
 # Cinematic camera
 cinematic_camera | Main | Film | mode
-cinematic_camera | Main | Film | pace | | A bit faster in the chorus.
-cinematic_camera | Advanced | Cuts and starting | cut_on_beat
-cinematic_camera | Advanced | Cuts and starting | smooth_instrumental | | In long parts without singing, the camera glides to the next shot instead of cutting.
-cinematic_camera | Main | Start | start_after
+cinematic_camera | Main | Film | pace
+cinematic_camera | Main | Film | cut_on_beat
+cinematic_camera | Main | Film | smooth_instrumental
+cinematic_camera | Main | Film | shots
+cinematic_camera | Main | Start | start_after | | On servers: only while you stand still, close, with you in view.
 cinematic_camera | Main | Start | stop_on_move | Stop when moving
 cinematic_camera | Main | Look | letterbox
 cinematic_camera | Main | Look | song_info_row
-cinematic_camera | Advanced | Look | vignette
 cinematic_camera | Main | Look | world_lyrics
 cinematic_camera | Main | Look | hide_hud
 cinematic_camera | Main | Look | handheld
-cinematic_camera | Main | Film | shots
-cinematic_camera | Main | Film | server_note
 cinematic_camera | Main | Keys | key.lumio.cinematic_toggle
 cinematic_camera | Main | Keys | key.lumio.cinematic_leave
 cinematic_camera | Main | Keys | key.lumio.cinematic_next
@@ -257,102 +247,97 @@ camera | Main | Perspective | skip_front_view | | The perspective key goes from 
 
 
 # Hotbar
-hotbar | Main | Look | look | Style
-hotbar | Main | Look | separators
-hotbar | Main | Look | slot_boxes
-hotbar | Main | Look | numbers
 hotbar | Main | Items | item_counts
 hotbar | Main | Items | durability
 hotbar | Main | Items | cooldowns
 hotbar | Main | Items | selected_glow
-hotbar | Main | Moving | offhand_side | Offhand
-hotbar | Main | Moving | scroll_animation
-hotbar | Main | Moving | lift | Raise selected
 hotbar | Main | Item name | item_name
 hotbar | Main | Item name | tidy_name
 hotbar | Main | Item name | name_style
 hotbar | Main | Item name | name_glow
-hotbar | Main | Appearance | look_row
+hotbar | Main | Moving | offhand_side | Offhand
+hotbar | Main | Moving | scroll_animation
+hotbar | Main | Moving | lift | Raise selected
+hotbar | Main | Look | look | Style
+hotbar | Main | Look | separators
+hotbar | Main | Look | slot_boxes
+hotbar | Main | Look | numbers
+hotbar | Main | Look | look_row
 
 # Text above the hotbar
 action_bar_hud | Main | Text | seconds | Duration
-action_bar_hud | Main | Text | font
-action_bar_hud | Main | Hide | hide_parts | Skip bar stats | Leaves out what the status bars already show.
-action_bar_hud | Main | Hide | remove_what
-action_bar_hud | Main | Appearance | look_row
+action_bar_hud | Main | Text | hide_parts | Skip bar stats | Leaves out what the status bars already show.
+action_bar_hud | Main | Text | remove_what
+action_bar_hud | Main | Look | font
+action_bar_hud | Main | Look | look_row
 
 # Info bar
-info_bar | Main | Bar | style
-info_bar | Main | Bar | preview
+info_bar | Main | Segments | preview
 info_bar | Main | Segments | segments | Segments | Switch them on or off and drag them into order.
-info_bar | Main | Song | song_size
-info_bar | Main | Appearance | look_row
-info_bar | Advanced | Song | song_width | Exact width
+info_bar | Main | Segments | song_size
+info_bar | Main | Look | style
+info_bar | Main | Look | look_row
 
 # Boss bars
-boss_bars | Main | Look | look
 boss_bars | Main | Shows | show_name | Name
-boss_bars | Advanced | General | font
 boss_bars | Main | Shows | show_percent | In percent
-boss_bars | Main | Look | boss_color
-boss_bars | Main | Look | bar_width | Width
-boss_bars | Main | Look | bar_height | Height
 boss_bars | Main | Shows | most
-boss_bars | Main | Appearance | look_row
+boss_bars | Main | Look | look
+boss_bars | Main | Look | bar_height | Height
+boss_bars | Main | Look | bar_width | Width
+boss_bars | Main | Look | boss_color
+boss_bars | Main | Look | font
+boss_bars | Main | Look | look_row
 
 # Armor
-armor_hud | Main | Look | direction
 armor_hud | Main | Durability | wear
 armor_hud | Main | Durability | percent | In percent
-armor_hud | Main | Game | hide_vanilla | Hide game bar
+armor_hud | Main | Look | direction
 armor_hud | Main | Look | dividers
 armor_hud | Main | Look | empty_slots
-armor_hud | Main | Appearance | look_row
+armor_hud | Main | Look | hide_vanilla | Hide game bar
+armor_hud | Main | Look | look_row
 
 # Inventory panel
 inventory_hud | Main | Items | decorations | Counts and durability
 inventory_hud | Main | Items | empty_slots
-inventory_hud | Main | Items | width
-inventory_hud | Main | Appearance | look_row
+inventory_hud | Main | Look | width
+inventory_hud | Main | Look | look_row
 
 # Player list
 tab_list_hud | Main | Shows | show_heads
 tab_list_hud | Main | Shows | show_tags
 tab_list_hud | Main | Shows | show_ping
+tab_list_hud | Main | Shows | ping_number
 tab_list_hud | Main | Shows | header_footer
 tab_list_hud | Main | Shows | info_cards
 tab_list_hud | Main | Shows | show_scores
-tab_list_hud | Main | General | ping_number
-tab_list_hud | Main | General | mark_self | Highlight me
-tab_list_hud | Main | Size | steady_size | Steady size | The list reserves room in steps and shrinks late, so it does not change its size with every player. Off: it fits what is there.
-tab_list_hud | Main | Size | shrink_after | Shrink after
-tab_list_hud | Advanced | General | column_width | Column width
-tab_list_hud | Advanced | Panel | width
-tab_list_hud | Main | Appearance | look_row
+tab_list_hud | Main | Look | mark_self | Highlight me
+tab_list_hud | Main | Look | column_width | Column width
+tab_list_hud | Main | Look | look_row
 
 # Inventory screen
 inventory_screen | Main | Screen | hide_off_hand
 inventory_screen | Main | Screen | hide_recipe_book
 inventory_screen | Main | Screen | effects
 inventory_screen | Main | Screen | chests | Also on chests
-inventory_screen | Advanced | General | glow
+inventory_screen | Main | Screen | glow
 
 # Item tooltips
-item_tooltips | Main | Look | frame
-item_tooltips | Main | Look | size
 item_tooltips | Main | Added info | added_place
 item_tooltips | Main | Added info | added_show | Show
+item_tooltips | Main | Look | frame
+item_tooltips | Main | Look | size
 
 # Notifications
+notifications | Main | Shows | seconds
+notifications | Main | Shows | edit_place | Where they show | | reset place back to the top right
+notifications | Main | Shows | test | Try it
 notifications | Main | Sound | sound
 notifications | Main | Sound | volume
 notifications | Main | Sound | error_sound
-notifications | Main | Time | seconds
-notifications | Advanced | General | scale
-notifications | Advanced | General | glow
-notifications | Main | Place | edit_place | Where they show
-notifications | Main | Place | test | Try it
-notifications | Advanced | Reset | reset_place | Reset place
+notifications | Main | Look | scale
+notifications | Main | Look | glow
 
 # Keybinds, its own page in the sidebar
 command_keybinds | Main | Keybinds | binds
@@ -366,22 +351,22 @@ visual_filter | Main | In the world | experience_orbs
 visual_filter | Main | In the world | death_animation
 visual_filter | Main | In the world | death_tags
 visual_filter | Main | In the world | explosion_particles
-visual_filter | Main | In the world | block_breaking_particles | | The bits flying off a block while it is mined and when it breaks, yours and other players'.
+visual_filter | Main | In the world | block_breaking_particles
 visual_filter | Main | On the screen | fire
 visual_filter | Main | On the screen | fire_icon
 visual_filter | Main | On the screen | portal
 visual_filter | Main | On the screen | underwater
-visual_filter | Main | Fog | no_distance_fog | | The haze over far land and the fog at the edge of the render distance. The land still fades out over its last blocks.
+visual_filter | Main | Fog | no_distance_fog
 visual_filter | Main | Fog | no_thick_fog
 visual_filter | Main | Fog | no_sky_fog
 
 # Tooltips of pages laid out in code: names only, the layout stays.
 music | Name | - | adlibs_info_bar | | The bar has one line: an ad-lib is left out, stands small after its line, or shows alone while only it is sung.
-music | Name | - | world_placement | | Auto: in the sky while a calm piece of it is in view, around you otherwise.
+music | Name | - | world_placement | | Auto: in the sky while you look up into open sky, around you otherwise. Sky: the same, but back to the sky as soon as there is some.
+music | Name | - | world_through_blocks | | Off: blocks hide the lyrics like anything else, and each line starts where you see all of it. Without such a place it shows with the song on the screen.
 music | Name | - | world_lines_at_once | | The sung line and the older ones beside it; the oldest makes room when a new line starts.
 music | Name | - | world_group_fast | | Very short lines in a row show as one block, up to three under each other.
 music | Name | - | world_cutout_flow | | Auto scrolls while you stand still or film, and turns pages while you move.
-waypoints | Name | - | look_text_background | | Off: each group decides for itself.
 menu | Name | - | glow_colors | | 1 to 3 colors. They also color the falling stars and the block overlay.
 menu | Name | - | hud_in_menus | | Each element can choose for itself in its Look.
 menu | Name | - | restore_previous | | Puts the version before the last update back when the game closes.

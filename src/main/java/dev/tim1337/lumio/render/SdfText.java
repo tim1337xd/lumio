@@ -7,7 +7,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 
 import java.awt.Font;
@@ -27,6 +26,8 @@ public final class SdfText {
 	/** The atlas: glyphs of this many pixels per em, distances over this many pixels, in a square of this many pixels. */
 	public static final int EM = 48;
 	public static final int RANGE = 6;
+	/** The true distance in the fourth channel, which the glow is made from, reaches farther than the letters' own: so far past the outline the glow goes. */
+	public static final int GLOW_RANGE = 11;
 	public static final int SIZE = 1024;
 	/** How far past a shape its quads reach, as a share of its height and at least this many units: room for the anti-aliased edge. */
 	private static final float SHAPE_MARGIN = 0.12f;
@@ -84,7 +85,7 @@ public final class SdfText {
 			Font face = Font.createFont(Font.TRUETYPE_FONT, in);
 			// laid out like the ink the tiles are measured by (CutoutInk), so the letters stay inside their tile
 			font = face.deriveFont(1000f);
-			atlas = SdfAtlas.build(face, SdfAtlas.LATIN, EM, RANGE, SIZE);
+			atlas = SdfAtlas.build(face, SdfAtlas.LATIN, EM, RANGE, GLOW_RANGE, SIZE);
 		} catch (Exception | Error e) {
 			failed = true;
 			Lumio.LOGGER.warn("Lumio could not make the letters of the lyrics from distances; they are drawn as before", e);
@@ -124,7 +125,7 @@ public final class SdfText {
 	}
 
 	private static void register(Identifier id, String name, NativeImage image) {
-		DynamicTexture texture = new DynamicTexture(() -> name, image);
+		PictureTexture texture = new PictureTexture(() -> name, image);
 		texture.upload();
 		Minecraft.getInstance().getTextureManager().register(id, texture);
 	}

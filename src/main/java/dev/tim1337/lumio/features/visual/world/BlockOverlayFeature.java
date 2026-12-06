@@ -4,6 +4,8 @@ import dev.tim1337.lumio.addon.Addons;
 import dev.tim1337.lumio.api.experimental.draw.BlockStyle;
 import dev.tim1337.lumio.api.experimental.util.BreakingProgress;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
+import dev.tim1337.lumio.api.experimental.util.DrawBalance;
+import dev.tim1337.lumio.api.experimental.util.FeatureGuard;
 import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
 import dev.tim1337.lumio.config.setting.ColorSetting;
@@ -87,14 +89,25 @@ public class BlockOverlayFeature extends Feature {
 	public void register() {
 		// the targeted block: drawn here instead of the vanilla outline, which is suppressed (return false) while this is enabled
 		LevelRenderEvents.BEFORE_BLOCK_OUTLINE.register((context, state) -> {
-			if (!isEnabled() || state == null) {
+			if (!isEnabled() || state == null || guard.off()) {
 				return true;
 			}
-			drawBlock(context, state.pos(), fullBlock.get() ? Shapes.block() : state.shape());
+			before.save(context.poseStack());
+			try {
+				drawBlock(context, state.pos(), fullBlock.get() ? Shapes.block() : state.shape());
+			} catch (RuntimeException e) {
+				before.restore(context.poseStack());
+				guard.drawFailed(e);
+				return true;
+			}
 			return false;
 		});
-		LevelRenderEvents.COLLECT_SUBMITS.register(this::collect);
+		LevelRenderEvents.COLLECT_SUBMITS.register(guard.world(this::collect));
 	}
+
+	/** The overlay stands in for the game's outline, which is back when the overlay fails. */
+	private final FeatureGuard guard = FeatureGuard.of(id()).wholly();
+	private final DrawBalance before = new DrawBalance();
 
 	/** What goes on apart from the block looked at, also when none is: what fades out, and the pulse. */
 	private void collect(LevelRenderContext context) {
@@ -196,7 +209,7 @@ public class BlockOverlayFeature extends Feature {
 
 	// ------------------------------------------------------------------------------------------------ for others
 
-	/** @return the overlay style the Pickobulus preview adopts: the configured one, or the fill while the overlay is disabled */
+	/** @return the overlay style other highlights adopt: the configured one, or the fill while the overlay is disabled */
 	public BlockStyle lookForOthers() {
 		if (!isEnabled()) {
 			return BlockStyle.FILL;

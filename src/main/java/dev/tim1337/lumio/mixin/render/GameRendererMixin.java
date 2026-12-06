@@ -88,6 +88,8 @@ public abstract class GameRendererMixin {
 	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/fog/FogRenderer;endFrame()V"))
 	private void lumio$lyricVignette(CallbackInfo ci) {
 		LyricOverlay.finish(Minecraft.getInstance().gameRenderer.mainRenderTarget());
+		// the world picture is done: what lies behind the Plain panels is measured here, before the HUD covers it
+		dev.tim1337.lumio.render.PlainVeil.sample();
 	}
 
 	/** Replaces the vanilla blur at the stratum split with the glass blur when a glass pane requested the split. */

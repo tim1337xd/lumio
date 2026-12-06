@@ -40,6 +40,8 @@ public final class DebugHooks {
 	private static final Map<String, Supplier<List<String>>> VIEWS = Collections.synchronizedMap(new LinkedHashMap<>());
 	private static volatile String updateTestServer;
 	private static volatile String updateTestKey;
+	/** Named switches the debug tools set for testing, read by Lumio and add-ons only while the debug tools are on. */
+	private static final java.util.Set<String> FLAGS = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
 	private DebugHooks() {
 	}
@@ -251,5 +253,22 @@ public final class DebugHooks {
 	/** @return the test server's signing key, or null */
 	public static String updateTestKey() {
 		return updateTestKey;
+	}
+
+	/**
+	 * Sets a named test switch (such as {@code skyblock.ritual_always}). The debug tools set them; the code that honors one reads it only while
+	 * {@link #ACTIVE} is on, so a public game never acts on one.
+	 */
+	public static void setFlag(String name, boolean on) {
+		if (on) {
+			FLAGS.add(name);
+		} else {
+			FLAGS.remove(name);
+		}
+	}
+
+	/** @return whether a named test switch is on: never while the debug tools are off */
+	public static boolean flag(String name) {
+		return ACTIVE && FLAGS.contains(name);
 	}
 }

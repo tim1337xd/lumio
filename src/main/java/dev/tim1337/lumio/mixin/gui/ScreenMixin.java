@@ -47,6 +47,12 @@ public abstract class ScreenMixin {
 		}
 	}
 
+	/** Panels used in menus come above the dim and blur, under the screen's own content ({@link dev.tim1337.lumio.hud.ScreenLift}). */
+	@Inject(method = "extractBackground", at = @At("TAIL"))
+	private void lumio$liftPanels(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+		dev.tim1337.lumio.hud.ScreenLift.afterBackground((net.minecraft.client.gui.screens.Screen) (Object) this, graphics);
+	}
+
 	/** Out-of-world screens get the mod's animated background instead of the panorama. */
 	@Inject(method = "extractBackground", at = @At("HEAD"), cancellable = true)
 	private void lumio$background(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {

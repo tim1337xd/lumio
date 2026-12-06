@@ -75,6 +75,24 @@ public final class KeyClash {
 		return result;
 	}
 
+	/**
+	 * @param own the contexts of a bind that acts in more than one place (a key its feature added for the world and for menus)
+	 * @return the strongest of the ways the two stand, as {@link #between(Context, Collection)} gives it for each of its own
+	 */
+	public static Kind between(Collection<Context> own, Collection<Context> others) {
+		Kind result = Kind.NONE;
+		for (Context context : own) {
+			Kind kind = between(context, others);
+			if (kind == Kind.BOTH) {
+				return Kind.BOTH;
+			}
+			if (kind == Kind.OVERRIDES || result == Kind.NONE) {
+				result = kind;
+			}
+		}
+		return result;
+	}
+
 	/** @return the hint of a real conflict, "Also triggers: Drop Item, Music › Next song and 2 more"; null without names */
 	public static String conflictHint(Collection<String> names) {
 		return names.isEmpty() ? null : "Also triggers: " + listed(names);

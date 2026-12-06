@@ -253,6 +253,15 @@ class UpdaterTest {
 	}
 
 	@Test
+	void aFileWithoutAValidSignatureIsNeverOpenedAsAJar() throws Exception {
+		// not even a jar: were it opened before its signature is checked, it would fail as a file that cannot be read
+		lumioRelease("no jar at all".getBytes(StandardCharsets.UTF_8), Broken.SIGNATURE);
+		Updater updater = updated();
+		assertEquals(Updater.NOT_VERIFIED, updater.problem());
+		nothingLeft(updater);
+	}
+
+	@Test
 	void anInterruptedDownloadLeavesNothing() throws Exception {
 		byte[] jar = lumioJar();
 		lumioRelease(jar, Broken.NOTHING);
@@ -363,6 +372,8 @@ class UpdaterTest {
 		final List<AddonUpdates.Source> addons = new ArrayList<>();
 		boolean release = true;
 		long now = 1_000_000L;
+		String minecraft = "26.3";
+		String api = "1.17.0";
 
 		FakeEnv(Path dir, String releaseKey) {
 			this.dir = dir;
@@ -381,12 +392,12 @@ class UpdaterTest {
 
 		@Override
 		public Path installedJar(String modId) {
-			return dir.resolve("mods").resolve(modId + "-1.0.0-beta.2-26.3.jar");
+			return dir.resolve("mods").resolve(modId + "-1.0.0-beta.2-" + minecraft + ".jar");
 		}
 
 		@Override
 		public String minecraft() {
-			return "26.3";
+			return minecraft;
 		}
 
 		@Override
@@ -401,7 +412,7 @@ class UpdaterTest {
 
 		@Override
 		public String api() {
-			return "1.17.0";
+			return api;
 		}
 
 		@Override

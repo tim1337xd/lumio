@@ -73,6 +73,9 @@ Util.getPlatform().openPath( => com.mojang.blaze3d.Blaze3D.openPath(
 # resources
 res: "minecraft": "~26.2" => "minecraft": "~26.3"
 res: "render.ItemInHandRendererMixin" => "render.FirstPersonHandsMixin", "render.FirstPersonItemsMixin"
+# the test harness's frame blit kept inside the swapchain image, listed only for this version (game tests only)
+com.mojang.blaze3d.vulkan.VulkanGpuSurface => com.mojang.renderpearl.backend.vulkan.VulkanGpuSurface
+res: "PixelFontTestMixin" => "PixelFontTestMixin", "HarnessBlitClampTestMixin"
 
 # classes of a game class that is gone: they are replaced by the ones above
 drop dev/tim1337/lumio/mixin/render/ItemInHandRendererMixin.java

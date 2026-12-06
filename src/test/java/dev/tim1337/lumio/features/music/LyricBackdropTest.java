@@ -39,8 +39,8 @@ class LyricBackdropTest {
 		assertArrayEquals(night, tones, "at the new line's start the tones are still the old ones");
 		backdrop.step(LyricBackdrop.BLEND_SECONDS / 2f);
 		backdrop.cutout(GOLD, GOLD, tones, dimmed);
-		assertNotEquals(night[CutoutWords.Tone.WORD.ordinal()], tones[CutoutWords.Tone.WORD.ordinal()], "halfway");
-		assertNotEquals(day[CutoutWords.Tone.WORD.ordinal()], tones[CutoutWords.Tone.WORD.ordinal()]);
+		assertNotEquals(night[CutoutWords.Tone.SHADOW.ordinal()], tones[CutoutWords.Tone.SHADOW.ordinal()], "halfway");
+		assertNotEquals(day[CutoutWords.Tone.SHADOW.ordinal()], tones[CutoutWords.Tone.SHADOW.ordinal()]);
 		backdrop.step(LyricBackdrop.BLEND_SECONDS);
 		backdrop.cutout(GOLD, GOLD, tones, dimmed);
 		assertArrayEquals(day, tones, "then the new ones, which stay");

@@ -8,7 +8,7 @@ import dev.tim1337.lumio.api.experimental.draw.TextSelection;
 import dev.tim1337.lumio.api.experimental.motion.Spring;
 import dev.tim1337.lumio.config.ConfigPart;
 import dev.tim1337.lumio.config.ConfigStore;
-import dev.tim1337.lumio.config.FeatureManager;
+import dev.tim1337.lumio.config.SharedConfig;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
 import dev.tim1337.lumio.menu.ConfigsFeature;
 import dev.tim1337.lumio.menu.Presets;
@@ -998,7 +998,7 @@ public final class ConfigListControl extends Control {
 
 	/** Import: with a config in the clipboard a popover offers to paste it; otherwise the panel to paste one into opens. */
 	private void importConfig() {
-		if (FeatureManager.isSettings(Minecraft.getInstance().keyboardHandler.getClipboard())) {
+		if (SharedConfig.isSettings(Minecraft.getInstance().keyboardHandler.getClipboard())) {
 			int anchorX = x + width - POPOVER_WIDTH;
 			popover = Popover.NONE;
 			openPopover(Popover.IMPORT, 0, anchorX, y, y, IMPORT_POPOVER_HEIGHT);

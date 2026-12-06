@@ -56,6 +56,11 @@ public final class MainServices implements Services {
 	}
 
 	@Override
+	public AddonSetting<Void> resetNumbersLink(String text) {
+		return dev.tim1337.lumio.menu.ResetNumbersPage.link(text);
+	}
+
+	@Override
 	public HudTheme.Provider hud() {
 		return HUD_THEME;
 	}
@@ -68,6 +73,18 @@ public final class MainServices implements Services {
 	@Override
 	public float measureScaled(String text, float scale) {
 		return Ui.measureScaled(Minecraft.getInstance().font, text, scale);
+	}
+
+	@Override
+	public net.minecraft.client.gui.navigation.ScreenRectangle scissor(GuiGraphicsExtractor graphics) {
+		return graphics.scissorStack.peek();
+	}
+
+	@Override
+	public void leaveLook() {
+		dev.tim1337.lumio.hud.HudPanelFeature.leaveLook();
+		dev.tim1337.lumio.render.PlainVeil.end();
+		Ui.setFontOverride(null);
 	}
 
 	@Override
@@ -181,6 +198,12 @@ public final class MainServices implements Services {
 	}
 
 	@Override
+	public void openHudEditor() {
+		net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
+		client.execute(() -> client.setScreenAndShow(new HudEditScreen()));
+	}
+
+	@Override
 	public void hudDrawOnTop(java.util.function.Consumer<dev.tim1337.lumio.api.draw.Canvas> drawing) {
 		HudEditScreen.drawOnTop(drawing);
 	}
@@ -231,6 +254,11 @@ public final class MainServices implements Services {
 		@Override
 		public int readable(int rgb) {
 			return HudStyle.readable(rgb);
+		}
+
+		@Override
+		public double behindText() {
+			return HudStyle.behindText();
 		}
 
 		@Override

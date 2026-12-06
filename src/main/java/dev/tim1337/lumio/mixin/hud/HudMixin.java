@@ -73,7 +73,7 @@ public abstract class HudMixin {
 	}
 
 	/**
-	 * Under a screen that covers the game (see {@link HudCover}) the HUD is skipped. In cinematic mode the HUD (the chat included) is skipped; only the film's letterbox, vignette and title card are drawn, and the chat while
+	 * Under a screen that covers the game (see {@link HudCover}) the HUD is skipped. In cinematic mode the HUD (the chat included) is skipped; only the film's letterbox and title card are drawn, and the chat while
 	 * the chat screen is open over the film.
 	 */
 	@Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)

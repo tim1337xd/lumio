@@ -10,7 +10,9 @@ import dev.tim1337.lumio.api.setting.Choice;
 import dev.tim1337.lumio.api.setting.Toggle;
 import dev.tim1337.lumio.api.spi.PanelHandle;
 import dev.tim1337.lumio.config.SettingsView;
+import dev.tim1337.lumio.config.setting.KeySetting;
 import dev.tim1337.lumio.hud.HudPanelFeature;
+import dev.tim1337.lumio.hud.ScreenRoom;
 import dev.tim1337.lumio.ui.HudEditScreen;
 import dev.tim1337.lumio.ui.Ui;
 
@@ -35,12 +37,16 @@ final class AddonPanelAdapter extends HudPanelFeature {
 
 	AddonPanelAdapter(AddonPanel addon, String id, String name, String description, boolean enabledByDefault, AddonPanel.Anchor anchor,
 		boolean fromBottom, float defaultX, float defaultY) {
-		super(id, name, description, enabledByDefault, switch (anchor) {
+		super(id, name, description, enabledByDefault, side(anchor), fromBottom, defaultX, defaultY);
+		this.addon = addon;
+	}
+
+	private static Anchor side(AddonPanel.Anchor anchor) {
+		return switch (anchor) {
 			case LEFT -> Anchor.LEFT;
 			case CENTER -> Anchor.CENTER;
 			case RIGHT -> Anchor.RIGHT;
-		}, fromBottom, defaultX, defaultY);
-		this.addon = addon;
+		};
 	}
 
 	AddonPanel addon() {
@@ -131,6 +137,19 @@ final class AddonPanelAdapter extends HudPanelFeature {
 	/** The add-on's side calls the panel through this. */
 	private final class Handle implements PanelHandle {
 		@Override
+		public void lookIn(String group) {
+			AddonPanelAdapter.this.lookIn(group);
+		}
+
+		@Override
+		public void defaultPlaceOn(AddonPanel.Screen screen, AddonPanel.Anchor anchor, boolean fromBottom, float x, float y, float size) {
+			AddonPanelAdapter.this.defaultPlaceOn(switch (screen) {
+				case MEDIUM -> ScreenRoom.MEDIUM;
+				case SMALL -> ScreenRoom.SMALL;
+			}, side(anchor), fromBottom, x, y, size);
+		}
+
+		@Override
 		public boolean isEnabled() {
 			return AddonPanelAdapter.this.isEnabled();
 		}
@@ -162,7 +181,7 @@ final class AddonPanelAdapter extends HudPanelFeature {
 
 		@Override
 		public void addKey(KeyMapping mapping, KeyPlace place) {
-			AddonPanelAdapter.this.addKey(mapping, AddonFeatureAdapter.whereOf(place));
+			AddonPanelAdapter.this.addKey(mapping, KeySetting.whereOf(place));
 		}
 
 		@Override

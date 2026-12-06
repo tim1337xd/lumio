@@ -68,11 +68,6 @@ public class NotificationsFeature extends Feature {
 		}), "Place");
 		add(new ButtonSetting("test", Component.literal("A notice to see it"), Component.literal("Show one"), false,
 			() -> Toasts.info("Notification", "This is how a notice looks and sounds.")), "Place");
-		add(new ButtonSetting("reset_place", Component.literal("Back to the top right"), Component.literal("Reset"), false, () -> {
-			fromRight.reset();
-			fromTop.reset();
-			FeatureManager.saveSoon();
-		}), "Place");
 	}
 
 	public float seconds() {
@@ -99,6 +94,13 @@ public class NotificationsFeature extends Feature {
 	public void place(float right, float top) {
 		fromRight.set(right);
 		fromTop.set(top);
+		FeatureManager.saveSoon();
+	}
+
+	/** Puts the notifications back to their usual place, from the position editor. */
+	public void resetPlace() {
+		fromRight.reset();
+		fromTop.reset();
 		FeatureManager.saveSoon();
 	}
 

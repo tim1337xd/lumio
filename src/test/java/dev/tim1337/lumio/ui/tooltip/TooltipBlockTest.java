@@ -17,7 +17,7 @@ class TooltipBlockTest {
 	@Test
 	void aTooltipThatFitsDoesNotScroll() {
 		TooltipScroll scroll = new TooltipScroll();
-		scroll.show("item", 100, 100);
+		scroll.show(100, 100);
 		assertFalse(scroll.canScroll());
 		scroll.wheel(-3, false);
 		assertEquals(0, scroll.offset());
@@ -27,7 +27,7 @@ class TooltipBlockTest {
 	@Test
 	void theWheelStaysWithinTheLimits() {
 		TooltipScroll scroll = new TooltipScroll();
-		scroll.show("item", 200, 100);
+		scroll.show(200, 100);
 		assertTrue(scroll.canScroll());
 		assertTrue(scroll.moreBelow());
 		scroll.wheel(1, false);
@@ -43,29 +43,88 @@ class TooltipBlockTest {
 	@Test
 	void shiftScrollsFaster() {
 		TooltipScroll scroll = new TooltipScroll();
-		scroll.show("item", 1000, 100);
+		scroll.show(1000, 100);
 		scroll.wheel(-1, true);
 		assertEquals(TooltipScroll.STEP * TooltipScroll.SHIFT_FACTOR, scroll.offset());
 	}
 
 	@Test
-	void aNewItemStartsAtTheTop() {
+	void anotherItemStartsAtTheTop() {
 		TooltipScroll scroll = new TooltipScroll();
-		scroll.show("one", 300, 100);
+		scroll.show(300, 100);
 		scroll.wheel(-5, false);
-		scroll.show("one", 300, 100);
+		scroll.show(300, 100);
 		assertEquals(5 * TooltipScroll.STEP, scroll.offset());
-		scroll.show("two", 300, 100);
+		scroll.clear();
+		scroll.show(300, 100);
 		assertEquals(0, scroll.offset());
+	}
+
+	@Test
+	void smallTurnsAddUp() {
+		for (double turn : new double[] {0.4, 0.1, 0.04, 0.01}) {
+			TooltipScroll scroll = new TooltipScroll();
+			scroll.show(1000, 100);
+			for (int i = 0; i < Math.round(10 / turn); i++) {
+				scroll.wheel(-turn, false);
+			}
+			assertEquals(10 * TooltipScroll.STEP, scroll.offset(), "turns of " + turn);
+			for (int i = 0; i < Math.round(10 / turn); i++) {
+				scroll.wheel(turn, false);
+			}
+			assertEquals(0, scroll.offset(), "back by turns of " + turn);
+		}
+	}
+
+	@Test
+	void theLastLineIsReachedWithTheAddedBlock() {
+		// the game's lines are ten high in either font, empty ones too, with two more under the first; long ones come as several
+		int game = 71 * 10 + 2;
+		List<TooltipLine> added = List.of(TooltipLine.heading("AUCTION", "", TooltipLine.PLAIN), TooltipLine.row("Lowest BIN", "1M", ""), TooltipLine.footnote("Click Details"));
+		for (int visible : new int[] {518, 338, 248, 48}) {
+			TooltipScroll scroll = new TooltipScroll();
+			int content = game + AddedBlock.height(added);
+			scroll.show(content, visible);
+			scroll.wheel(-1000, false);
+			assertEquals(content, scroll.offset() + visible, "the content's end is the box's end");
+			assertFalse(scroll.moreBelow(), "no hint at the end");
+		}
+	}
+
+	@Test
+	void linesThatComeLateCanBeScrolledTo() {
+		TooltipScroll scroll = new TooltipScroll();
+		scroll.show(300, 100);
+		scroll.wheel(-100, false);
+		scroll.show(333, 100);
+		assertEquals(200, scroll.offset(), "what is read stays where it is");
+		assertTrue(scroll.moreBelow());
+		scroll.wheel(-100, false);
+		assertEquals(233, scroll.offset());
+		assertFalse(scroll.moreBelow());
+	}
+
+	@Test
+	void linesGoneForAMomentLeaveThePlaceAsItWas() {
+		TooltipScroll scroll = new TooltipScroll();
+		scroll.show(333, 100);
+		scroll.wheel(-100, false);
+		scroll.show(300, 100);
+		assertEquals(200, scroll.offset());
+		scroll.show(333, 100);
+		assertEquals(233, scroll.offset());
+		scroll.show(300, 100);
+		scroll.wheel(1, false);
+		assertEquals(200 - TooltipScroll.STEP, scroll.offset(), "a turn of the wheel counts from what is seen");
 	}
 
 	@Test
 	void aShorterTooltipPullsTheScrollBackIntoItsLimits() {
 		TooltipScroll scroll = new TooltipScroll();
-		scroll.show("item", 300, 100);
+		scroll.show(300, 100);
 		scroll.wheel(-100, false);
 		assertEquals(200, scroll.offset());
-		scroll.show("item", 150, 100);
+		scroll.show(150, 100);
 		assertEquals(50, scroll.offset());
 	}
 

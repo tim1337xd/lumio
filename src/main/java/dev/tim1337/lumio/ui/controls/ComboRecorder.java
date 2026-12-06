@@ -46,6 +46,27 @@ public final class ComboRecorder {
 		return true;
 	}
 
+	/**
+	 * A mouse button in the menu (in {@link ScreenInput}'s numbers). The menu hands it here before anything else, so the middle button, Mouse 4,
+	 * Mouse 5 and any further one become a key of the combination being recorded instead of going back or forward in its history. The left and the
+	 * right click are left to the menu: they are never bound, and clicking is how a key field is used.
+	 *
+	 * @return whether a recorder took it
+	 */
+	public static boolean pressButton(int button) {
+		ComboRecorder recorder = active;
+		if (recorder == null || button == ScreenInput.LEFT || button == ScreenInput.RIGHT) {
+			return false;
+		}
+		recorder.finish.test(recorder.button(button));
+		return true;
+	}
+
+	/** Ends any recording: the menu closed, so nothing can listen any more. */
+	public static void stopAll() {
+		active = null;
+	}
+
 	public void stop() {
 		if (active == this) {
 			active = null;

@@ -111,8 +111,14 @@ public final class WorldLyricOpenSky {
 			phase = Phase.IDLE;
 		}
 		lookLevel = null;
-		copied = new Long2ObjectOpenHashMap<>();
-		copying = new Long2ObjectOpenHashMap<>();
+		// called every frame while the lyrics are off: maps already empty stay, as nothing writes into them (copying is made anew before a look
+		// copies into it, copied is only read), so a thread holding one sees no difference
+		if (!copied.isEmpty()) {
+			copied = new Long2ObjectOpenHashMap<>();
+		}
+		if (!copying.isEmpty()) {
+			copying = new Long2ObjectOpenHashMap<>();
+		}
 	}
 
 	/** Takes what the background thread finished and works on the look, a new one every {@link #LOOK_SECONDS}; only a few sections are copied per frame. */

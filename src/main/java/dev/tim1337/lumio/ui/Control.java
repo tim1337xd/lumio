@@ -200,6 +200,20 @@ public abstract class Control {
 		return true;
 	}
 
+	/** @return whether Tab goes into the control, which then works with the keyboard ({@link #takeKeys}) */
+	public boolean tabStop() {
+		return false;
+	}
+
+	/** Tab came to the control: it wants the keyboard until it loses the focus. */
+	public void takeKeys() {
+	}
+
+	/** @return whether a key field in it waits for its new key, which takes any mouse button but the left one, wherever the mouse is */
+	public boolean listensForKey() {
+		return false;
+	}
+
 	public void loseFocus() {
 	}
 

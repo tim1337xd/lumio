@@ -18,9 +18,9 @@ public final class WorldLabels {
 	private WorldLabels() {
 	}
 
-	/** Adds what draws labels in the world. */
+	/** Adds what draws labels in the world; one that fails is off until the game is started again, the others go on ({@link FeatureGuard}). */
 	public static void add(HudElement layer) {
-		LAYERS.add(layer);
+		LAYERS.add(FeatureGuard.unnamed(layer).hud(layer));
 	}
 
 	/** Draws all labels; called by the main mod, first of the HUD. */

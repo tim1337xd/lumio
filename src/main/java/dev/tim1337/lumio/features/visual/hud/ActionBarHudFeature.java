@@ -89,6 +89,9 @@ public class ActionBarHudFeature extends HudPanelFeature {
 	private static final int PIN_GAP = 3;
 	private int pinRoom;
 	private int pinRgb = -1;
+	/** The text the panel shows in the HUD editor while the server sent none: one component, so its menu-font layout is made once, not every frame. */
+	private static final String SAMPLE_TEXT = "Defense 142    -12 Mana (Ability)";
+	private static final Component SAMPLE = Component.literal(SAMPLE_TEXT);
 	private FormattedCharSequence sequence = FormattedCharSequence.EMPTY;
 	/** The text as received, which is re-laid out in the menu font. */
 	private FormattedText source = FormattedText.EMPTY;
@@ -191,8 +194,8 @@ public class ActionBarHudFeature extends HudPanelFeature {
 	}
 
 	@Override
-	public void hudReset() {
-		super.hudReset();
+	public void hudResetPosition() {
+		super.hudResetPosition();
 		docked.reset();
 	}
 
@@ -206,7 +209,7 @@ public class ActionBarHudFeature extends HudPanelFeature {
 
 	/** @return whether the vanilla action bar is hidden because this panel draws it */
 	public boolean hidesVanilla() {
-		return isEnabled();
+		return isEnabled() && !failed();
 	}
 
 	/** Anything readable: not whitespace and not a server font glyph. Compiled once, since the text arrives several times per second. */
@@ -244,15 +247,21 @@ public class ActionBarHudFeature extends HudPanelFeature {
 		boolean editing = HudEditScreen.isOpen() || simulated();
 		if (editing && !has) {
 			pinRoom = 0;
-			String sample = "Defense 142    -12 Mana (Ability)";
-			sequence = Component.literal(sample).getVisualOrderText();
-			source = Component.literal(sample);
-			textWidth = client.font.width(sample);
+			sequence = SAMPLE.getVisualOrderText();
+			source = SAMPLE;
+			textWidth = client.font.width(SAMPLE_TEXT);
 		}
-		// in the menu font the text has its own width, which the panel adopts
-		List<Ui.Piece> inMenuFont = menuText();
-		if (inMenuFont != null) {
-			textWidth = Math.round(Ui.piecesWidth(client.font, inMenuFont, menuSymbolScale) * menuUnit);
+		// in the menu font the text has its own width, which the panel adopts: measured at the size it is drawn at, as small letters are a little
+		// wider (measured at size 1, a small panel cut its own text at both ends)
+		float zoom = Ui.zoom();
+		Ui.setZoom(drawnScale());
+		try {
+			List<Ui.Piece> inMenuFont = menuText();
+			if (inMenuFont != null) {
+				textWidth = (int) Math.ceil(Ui.piecesWidth(client.font, inMenuFont, menuSymbolScale) * menuUnit);
+			}
+		} finally {
+			Ui.setZoom(zoom);
 		}
 		boolean on = editing || (has && System.currentTimeMillis() - seen < seconds.get() * 1000f);
 		visible = shownEase.follow(on ? 1f : 0f);
@@ -295,9 +304,12 @@ public class ActionBarHudFeature extends HudPanelFeature {
 			drawPin(ui, (width - drawnWidth - pinRoom) / 2f, alpha, plain);
 			pose.pushMatrix();
 			pose.translate((width - drawnWidth + pinRoom) / 2f, (HEIGHT - 8) / 2f);
+			// the glyphs are one font pixel per screen pixel: between two pixels they lose a column here and there
+			float pixels = client.getWindow().getGuiScale();
+			pose.translate((Math.round(pose.m20() * pixels) / pixels - pose.m20()) / pose.m00(), (Math.round(pose.m21() * pixels) / pixels - pose.m21()) / pose.m11());
 			pose.scale(menuUnit, menuUnit);
-			if (!hasBackground()) {
-				// a dark outline of one GUI pixel around the text, which is this many pixels of its font
+			if (!hasBackground() && !dev.tim1337.lumio.render.PlainText.ready()) {
+				// a dark outline of one GUI pixel around the text, which is this many pixels of its font (the outlined letters draw their own)
 				outline(graphics, client, inMenuFont, Math.max(1, Math.round(1f / menuUnit)), alpha);
 			}
 			Ui.drawPieces(graphics, client.font, inMenuFont, menuSymbolScale, (alpha << 24) | plain, false);

@@ -44,8 +44,11 @@ public final class KeyCapture {
 		return down;
 	}
 
-	/** A key or button went down. */
+	/** A key or button went down. The left and right click are never part of a bind (see {@link KeyCombo#bindable}): they change nothing. */
 	public Result down(String key) {
+		if (!KeyCombo.bindable(key)) {
+			return Result.PENDING;
+		}
 		if (pressed.isEmpty() && down.isEmpty()) {
 			// Esc first clears the key, as Backspace and Delete do: a key field waiting for a key is how a key is removed
 			if (ESCAPE.equals(key) || BACKSPACE.equals(key) || DELETE.equals(key)) {

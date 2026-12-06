@@ -10,7 +10,7 @@ import java.util.List;
 
 /** When a route goes on: near a point, past it, at a later point or when its block changed, and never back by itself. */
 class RouteProgressTest {
-	private static final int REACH = RouteProgress.DEFAULT_REACH;
+	private static final int REACH = RouteProgress.REACH_BLOCKS;
 
 	/** A straight route along x, a point every 20 blocks, all at height 64. */
 	private static List<Waypoint> line(int count) {
@@ -30,8 +30,8 @@ class RouteProgressTest {
 		assertTrue(RouteProgress.reached(point, 0.5, 64.5 + 4, 0.5, REACH));
 		assertFalse(RouteProgress.reached(point, 0.5, 64.5 + 4.5, 0.5, REACH));
 		assertFalse(RouteProgress.reached(point, 0.5, 64.5 - 4.5, 0.5, REACH));
-		assertTrue(RouteProgress.reached(point, 0.5 + 11.9, 64.5, 0.5, RouteProgress.MAX_REACH));
-		assertFalse(RouteProgress.reached(point, 0.5 + 2.1, 64.5, 0.5, RouteProgress.MIN_REACH));
+		assertTrue(RouteProgress.reached(point, 0.5 + 11.9, 64.5, 0.5, 12));
+		assertFalse(RouteProgress.reached(point, 0.5 + 2.1, 64.5, 0.5, 2));
 	}
 
 	@Test

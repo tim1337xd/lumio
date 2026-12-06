@@ -25,7 +25,9 @@ import java.util.UUID;
  * Keep server resource packs: the game reloads all of its resources whenever the packs of a server change, so when a server's pack is applied,
  * again when it is removed as the player leaves, and again when the same pack comes back on the next join or server change of a network. With this
  * feature the reload is left out when the packs the game asks for are exactly the packs its resources hold, and a server's packs stay loaded after
- * leaving until another server or a world of the player's own needs other ones.
+ * leaving until another server or a world of the player's own needs other ones. A network that moves the player to a server without a pack (a
+ * lobby) removes its packs in a new configuration on the same connection: that is handled like leaving, so the pack stays and is not loaded again
+ * on the way back.
  * <p>
  * Everything else stays the game's own: the prompt, the "disabled" setting of a server, the download (the game keeps the files it downloaded) and
  * every answer to the server. A left-out reload only ends sooner: the game's own success callback runs on the next tick, so the server hears "loaded"
@@ -56,16 +58,8 @@ public class KeepServerPacksFeature extends Feature {
 		}
 	};
 
-	/** The server packs the game's resources hold, as the game lists them; null when that is unknown (after a failed load), then nothing is left out. */
-	private List<PackReloadConfig.IdAndPath> loaded = List.of();
-	/** The address of the server the loaded packs came from, or null. */
-	private String loadedFrom;
-	/** Whether the player left a server and its packs were kept loaded instead of being removed. */
-	private boolean kept;
-	/** From leaving a server until the next server is joined or a world loads: the removal of the packs is left out. */
-	private boolean leaving;
-	/** Whether the server being joined asked for its packs already: then they are on their way, and kept packs are not removed before them. */
-	private boolean requestedSinceJoin;
+	/** What the resources hold and whether it is kept, for the current connection. */
+	private final ServerPackSession session = new ServerPackSession();
 	/** The server being joined or played on, from the start of its configuration (when it sends its packs), or null in a world of the player's own. */
 	private ServerData joined;
 	/** The packs to load again at the next start: the server's address, then a line per pack with its id and file name. Hidden and private. */
@@ -89,31 +83,25 @@ public class KeepServerPacksFeature extends Feature {
 	 * @return whether the reload can be left out: the resources already hold exactly these packs, or the player left and the packs are kept
 	 */
 	public boolean skipReload(List<PackReloadConfig.IdAndPath> requested, boolean reloadRunning) {
-		if (!leaving) {
-			requestedSinceJoin = true;
-		}
-		if (isEnabled() && ServerPackMemory.skip(requested, loaded, leaving, reloadRunning)) {
-			kept = leaving && !loaded.isEmpty();
+		List<PackReloadConfig.IdAndPath> held = session.loaded();
+		boolean leaving = session.isLeaving(requested);
+		if (session.request(requested, isEnabled(), reloadRunning)) {
 			if (DebugHooks.ACTIVE) {
 				DebugHooks.log(DebugCategory.PACKS, "Keep server resource packs: reload left out for {} ({})", files(requested), leaving ? "kept after leaving" : "already loaded");
 			}
 			return true;
 		}
 		if (DebugHooks.ACTIVE) {
-			DebugHooks.log(DebugCategory.PACKS, "Keep server resource packs: reload for {}; the resources held {}{}", files(requested), loaded == null ? "unknown packs" : files(loaded),
+			DebugHooks.log(DebugCategory.PACKS, "Keep server resource packs: reload for {}; the resources held {}{}", files(requested), held == null ? "unknown packs" : files(held),
 				reloadRunning ? " (a reload was still running)" : "");
 		}
-		loaded = List.copyOf(requested);
-		kept = false;
-		loadedFrom = requested.isEmpty() || joined == null ? null : joined.ip;
 		save(requested);
 		return false;
 	}
 
 	/** The player left the server: until the next server or world, the removal of its packs is left out. */
 	public void leaving() {
-		leaving = true;
-		requestedSinceJoin = false;
+		session.leaving();
 	}
 
 	/**
@@ -122,8 +110,7 @@ public class KeepServerPacksFeature extends Feature {
 	 */
 	public void joining(ServerData server) {
 		joined = server;
-		leaving = false;
-		requestedSinceJoin = false;
+		session.joining(server == null ? null : server.ip);
 	}
 
 	/**
@@ -131,8 +118,7 @@ public class KeepServerPacksFeature extends Feature {
 	 * another server, or one whose packs the player turned off, they are removed now, unless the server already asked for its own packs.
 	 */
 	public void configurationFinished() {
-		if (kept && !requestedSinceJoin && (!isEnabled() || joined == null || !joined.ip.equals(loadedFrom)
-			|| joined.getResourcePackStatus() == ServerData.ServerPackStatus.DISABLED)) {
+		if (session.configurationFinished(isEnabled(), joined != null && joined.getResourcePackStatus() == ServerData.ServerPackStatus.DISABLED)) {
 			if (DebugHooks.ACTIVE) {
 				DebugHooks.log(DebugCategory.PACKS, "Keep server resource packs: the kept packs are removed, they belong to another server");
 			}
@@ -142,22 +128,19 @@ public class KeepServerPacksFeature extends Feature {
 
 	/** A world of the player's own is loading: kept packs of a server are removed. */
 	public void worldLoading() {
-		leaving = false;
 		joined = null;
-		if (kept) {
+		if (session.worldLoading()) {
 			removeKept();
 		}
 	}
 
 	/** A load of server packs failed and the game recovered without some of them: what the resources hold is unknown until the next load. */
 	public void loadFailed() {
-		loaded = null;
-		kept = false;
+		session.loadFailed();
 	}
 
 	/** Removes kept packs with the game's own load of no server packs, which reloads the resources as the game would have on leaving. */
 	private void removeKept() {
-		kept = false;
 		((DownloadedPackSourceAccessor) Minecraft.getInstance().getDownloadedPackSource()).lumio$startReload(NO_PACKS);
 	}
 
@@ -166,7 +149,7 @@ public class KeepServerPacksFeature extends Feature {
 	 * pack from elsewhere) clears what was saved.
 	 */
 	private void save(List<PackReloadConfig.IdAndPath> packs) {
-		String text = ServerPackMemory.written(loadedFrom, packs, downloads());
+		String text = ServerPackMemory.written(session.loadedFrom(), packs, downloads());
 		if (!text.equals(saved.get())) {
 			saved.set(text);
 			FeatureManager.saveSoon();
@@ -202,12 +185,9 @@ public class KeepServerPacksFeature extends Feature {
 		}
 		accessor.lumio$setPackSource(DownloadedPackSourceAccessor.lumio$configureSource(opened));
 		// as after leaving that server: its packs are kept, and stay for it
-		loaded = List.copyOf(packs);
-		loadedFrom = ServerPackMemory.server(text);
-		kept = true;
-		leaving = true;
+		session.restored(packs, ServerPackMemory.server(text));
 		if (DebugHooks.ACTIVE) {
-			DebugHooks.log(DebugCategory.PACKS, "Keep server resource packs: loaded with the game's start: {} of {}", files(packs), loadedFrom);
+			DebugHooks.log(DebugCategory.PACKS, "Keep server resource packs: loaded with the game's start: {} of {}", files(packs), session.loadedFrom());
 		}
 	}
 
@@ -216,7 +196,7 @@ public class KeepServerPacksFeature extends Feature {
 		if (DebugHooks.ACTIVE) {
 			String address = url == null ? "none" : url.getProtocol() + "://" + url.getHost() + url.getPath();
 			DebugHooks.log(DebugCategory.PACKS, "Keep server resource packs: the server sent pack {} with hash {} from {}; the resources hold {}", id,
-				hash == null || hash.isEmpty() ? "none" : hash, address, loaded == null ? "unknown packs" : files(loaded));
+				hash == null || hash.isEmpty() ? "none" : hash, address, session.loaded() == null ? "unknown packs" : files(session.loaded()));
 		}
 	}
 

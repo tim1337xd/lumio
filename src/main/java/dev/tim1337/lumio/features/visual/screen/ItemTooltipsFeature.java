@@ -94,9 +94,12 @@ public class ItemTooltipsFeature extends Feature {
 	public List<Setting<?>> shownSettings() {
 		if (shown == null) {
 			List<Setting<?>> rows = new ArrayList<>(outline() != null ? super.shownSettings() : settings());
+			// what is added stands before how it looks
+			int look = rows.indexOf(frame);
+			int at = look < 0 ? rows.size() : look;
 			for (TooltipLineProvider provider : Addons.tooltipLines()) {
 				for (AddonSetting<?> setting : provider.lineSettings()) {
-					rows.add((Setting<?>) setting);
+					rows.add(at++, (Setting<?>) setting);
 				}
 			}
 			shown = List.copyOf(rows);

@@ -190,7 +190,7 @@ ext.mcPrepareSources = {
 		if (shaderPlaces) {
 			// What goes from the vertex shader to the fragment shader keeps one place by its name in all of the shaders; the inputs of the mesh are found by
 			// their names, any place goes.
-			def varyings = ['vertexColor', 'texCoord0', 'local', 'arc', 'shape', 'flags', 'texCoord', 'direction']
+			def varyings = ['vertexColor', 'texCoord0', 'local', 'arc', 'shape', 'flags', 'texCoord', 'direction', 'cell', 'layer', 'bright']
 			filesMatching(['**/shaders/core/*.vsh', '**/shaders/core/*.fsh', '**/shaders/include/*.glsl']) { details ->
 				def vertex = details.name.endsWith('.vsh')
 				def attributes = 0

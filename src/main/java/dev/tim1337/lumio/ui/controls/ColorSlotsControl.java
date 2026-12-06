@@ -172,17 +172,7 @@ public final class ColorSlotsControl extends Control {
 		place.place(ui, y, height, popupHeight());
 		popupX = x + width - POPUP_WIDTH;
 		int popupY = place.top;
-		int popupH = place.height;
-		float grown = unfold.follow(ui, 1f);
-		var pose = ui.graphics.pose();
-		pose.pushMatrix();
-		float originY = popupY > y ? popupY : popupY + popupH;
-		pose.translate(popupX + POPUP_WIDTH, originY);
-		pose.scale(0.92f + 0.08f * grown, 0.6f + 0.4f * grown);
-		pose.translate(-(popupX + POPUP_WIDTH), -originY);
-		ui.shadow(popupX, popupY, POPUP_WIDTH, popupH, Radius.LG, 10, 0.5f * Math.min(1f, grown));
-		ui.rounded(popupX, popupY, POPUP_WIDTH, popupH, Radius.LG, palette.popup());
-		ui.ring(popupX, popupY, POPUP_WIDTH, popupH, Radius.LG, 1, palette.popupBorder());
+		place.pushSurface(ui, PopupPlace.Surface.PICKER, y, popupX, POPUP_WIDTH, unfold.follow(ui, 1f));
 		picker.place(ui, popupX + POPUP_PAD, popupY + POPUP_PAD, POPUP_WIDTH - 2 * POPUP_PAD);
 		picker.render(ui, mouseX, mouseY);
 		if (setting.canRemove()) {
@@ -194,7 +184,7 @@ public final class ColorSlotsControl extends Control {
 			ui.ring(left, removeY, wide, REMOVE_HEIGHT, Radius.SM, 1, palette.controlBorder());
 			ui.textCentered("Remove", left + wide / 2, removeY + REMOVE_HEIGHT / 2, palette.text());
 		}
-		pose.popMatrix();
+		ui.graphics.pose().popMatrix();
 	}
 
 	private boolean overRemove(double mouseX, double mouseY) {

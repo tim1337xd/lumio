@@ -1,9 +1,13 @@
 package dev.tim1337.lumio.config.setting;
 
+import dev.tim1337.lumio.addon.Adapters;
 import dev.tim1337.lumio.api.experimental.ui.SettingRows;
+import dev.tim1337.lumio.api.feature.AddonFeature;
 import dev.tim1337.lumio.api.setting.AddonSetting;
 import dev.tim1337.lumio.api.setting.Choice;
+import dev.tim1337.lumio.api.setting.ColorChoice;
 import dev.tim1337.lumio.api.setting.MultiToggle;
+import dev.tim1337.lumio.api.setting.TextInput;
 import dev.tim1337.lumio.ui.Control;
 import dev.tim1337.lumio.ui.controls.ButtonsRowControl;
 
@@ -36,6 +40,40 @@ public class ButtonsRowSetting extends Setting<Void> {
 		}
 
 		@Override
+		public void color(AddonSetting<Void> row, ColorChoice color) {
+			if (row instanceof ButtonsRowSetting buttons && color instanceof ColorSetting setting) {
+				buttons.color = setting;
+			}
+		}
+
+		@Override
+		public void viewOnly(MultiToggle choices) {
+			if (choices instanceof MultiSelectSetting setting) {
+				setting.viewOnly();
+			}
+		}
+
+		@Override
+		public void whenEmpty(TextInput field, Supplier<String> text) {
+			if (field instanceof StringSetting setting) {
+				setting.whenEmpty(text);
+			}
+		}
+
+		@Override
+		public AddonSetting<Void> link(String key, String text, AddonFeature target, boolean inCard) {
+			PageLinkSetting link = PageLinkSetting.quiet(key, text, target.nameText(), () -> Adapters.featureOf(target));
+			// the settings search names the row after where it leads
+			link.rename(target.nameText());
+			return inCard ? link.inCard() : link;
+		}
+
+		@Override
+		public AddonSetting<Void> table(String key, Component label, int[] rowRgb, List<MultiToggle> columns) {
+			return new TickTableSetting(key, label, rowRgb, columns.stream().map(MultiSelectSetting.class::cast).toList());
+		}
+
+		@Override
 		public void ask(SettingRows.Question question) {
 			ButtonsRowControl.ask(question);
 		}
@@ -45,6 +83,8 @@ public class ButtonsRowSetting extends Setting<Void> {
 	private final boolean highlighted;
 	private final EnumSetting<?> inline;
 	private final Supplier<List<SettingRows.Button>> buttons;
+	/** The color whose swatch stands before the buttons, or null. */
+	private ColorSetting color;
 
 	public ButtonsRowSetting(String key, Component label, Supplier<String> subtext, boolean highlighted, EnumSetting<?> inline,
 		Supplier<List<SettingRows.Button>> buttons) {
@@ -67,6 +107,11 @@ public class ButtonsRowSetting extends Setting<Void> {
 	/** @return the choice shown in the row, or null */
 	public EnumSetting<?> inline() {
 		return inline;
+	}
+
+	/** @return the color shown in the row, or null */
+	public ColorSetting color() {
+		return color;
 	}
 
 	public List<SettingRows.Button> buttons() {

@@ -29,6 +29,13 @@ public record KeyCombo(List<String> holders, String trigger) {
 	public static final KeyCombo NONE = new KeyCombo(List.of(), "");
 	/** The longest name of a key that is read from a config. */
 	private static final int LONGEST_NAME = 48;
+	/** The game's names of mouse buttons: the first three by name, the others by number ("key.mouse.4"). */
+	private static final String MOUSE_PREFIX = "key.mouse.";
+	private static final String MOUSE_LEFT = "key.mouse.left";
+	private static final String MOUSE_RIGHT = "key.mouse.right";
+	private static final String MOUSE_MIDDLE = "key.mouse.middle";
+	/** More digits than any mouse has buttons: a longer number is no button. */
+	private static final int MOUSE_NUMBER_DIGITS = 2;
 
 	public KeyCombo {
 		holders = List.copyOf(holders);
@@ -82,6 +89,54 @@ public record KeyCombo(List<String> holders, String trigger) {
 
 	public static boolean wheel(String key) {
 		return WHEEL_UP.equals(key) || WHEEL_DOWN.equals(key);
+	}
+
+	/**
+	 * @return the number of a mouse button by the game's name of it, as players count them: 1 the left, 2 the right, 3 the middle, 4 and up the
+	 *         others ("key.mouse.4"); 0 for a key that is no mouse button
+	 */
+	public static int mouseButton(String key) {
+		if (key == null || !key.startsWith(MOUSE_PREFIX)) {
+			return 0;
+		}
+		return switch (key) {
+			case MOUSE_LEFT -> 1;
+			case MOUSE_RIGHT -> 2;
+			case MOUSE_MIDDLE -> 3;
+			default -> {
+				String number = key.substring(MOUSE_PREFIX.length());
+				if (number.isEmpty() || number.length() > MOUSE_NUMBER_DIGITS) {
+					yield 0;
+				}
+				for (int i = 0; i < number.length(); i++) {
+					if (!Character.isDigit(number.charAt(i))) {
+						yield 0;
+					}
+				}
+				yield Integer.parseInt(number);
+			}
+		};
+	}
+
+	/** @return a mouse button's shown name: "Middle click", "Mouse 4"; null for a key that is no mouse button */
+	public static String mouseName(String key) {
+		int button = mouseButton(key);
+		return switch (button) {
+			case 0 -> null;
+			case 1 -> "Left click";
+			case 2 -> "Right click";
+			case 3 -> "Middle click";
+			default -> "Mouse " + button;
+		};
+	}
+
+	/**
+	 * @return whether a key can be bound: every key and button but the left and the right click, which are the game's attack and use, and how a key
+	 *         field is clicked
+	 */
+	public static boolean bindable(String key) {
+		int button = mouseButton(normal(key));
+		return button != 1 && button != 2;
 	}
 
 	/** @return whether the combination fires as its trigger goes down while these keys are held */

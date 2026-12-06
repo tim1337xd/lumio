@@ -37,6 +37,17 @@ public class ActionRowSetting extends Setting<Void> {
 		this.action = action;
 	}
 
+	private boolean plain;
+
+	/** Makes it a row among the others on its group's card, without a card of its own. */
+	public void plain() {
+		plain = true;
+	}
+
+	public boolean isPlain() {
+		return plain;
+	}
+
 	public Look look() {
 		return look;
 	}

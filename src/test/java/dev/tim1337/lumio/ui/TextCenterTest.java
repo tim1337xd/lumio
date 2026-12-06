@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.tim1337.lumio.api.experimental.draw.BoldText;
+
 import org.junit.jupiter.api.Test;
 
 /**
@@ -92,8 +94,8 @@ class TextCenterTest {
 	@Test
 	void theGamesFontDrawsSeeThroughBoldOnce() {
 		assertTrue(TextCenter.drawnBold(true, 255, false));
-		assertTrue(TextCenter.drawnBold(true, TextCenter.OPAQUE_ENOUGH, false));
-		assertFalse(TextCenter.drawnBold(true, TextCenter.OPAQUE_ENOUGH - 1, false));
+		assertTrue(TextCenter.drawnBold(true, BoldText.OPAQUE_ENOUGH, false));
+		assertFalse(TextCenter.drawnBold(true, BoldText.OPAQUE_ENOUGH - 1, false));
 		assertTrue(TextCenter.drawnBold(true, 10, true), "text with symbols is drawn run by run, in the bold face");
 		assertTrue(TextCenter.drawnBold(false, 10, false), "the mod's font has a real semibold face at every opacity");
 	}

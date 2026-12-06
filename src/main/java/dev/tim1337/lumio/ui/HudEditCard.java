@@ -8,6 +8,7 @@ import dev.tim1337.lumio.api.experimental.motion.Spring;
 import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.FeatureManager;
 import dev.tim1337.lumio.features.visual.hud.BarFont;
+import dev.tim1337.lumio.hud.PanelSizes;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
 import dev.tim1337.lumio.config.setting.ColorSetting;
 import dev.tim1337.lumio.config.setting.EnumSetting;
@@ -32,9 +33,10 @@ final class HudEditCard {
 	private static final int CONTROL = 20;
 	private static final int ARROW = 6;
 	private static final int GAP = 12;
+	/** The footer's buttons: the width of the shortest, the others share the rest, and the gap between them. */
+	private static final int RESET_WIDTH = 48;
+	private static final int BUTTON_GAP = 6;
 	private static final int SWATCH = 13;
-	private static final float[] SIZES = {0.9f, 1f, 1.1f, 1.2f};
-	private static final String[] SIZE_LABELS = {"0.9", "1.0", "1.1", "1.2"};
 	private static final int[] SWATCHES = {0x9A4DFF, 0x4D8DFF, 0x00E5FF, 0x4DFFA0, SystemColors.YELLOW_RGB, 0xFF6A00, SystemColors.PINK_RGB, 0xFFFFFF};
 	private static final String[] DEPTH_LABELS = {"Menu", "On", "Off"};
 	private static final String[] THEME_LABELS = {"Menu", "Glass", "Dark", "Light", "Colored"};
@@ -58,6 +60,7 @@ final class HudEditCard {
 	private static final int RESET = 70;
 	private static final int ALL_SETTINGS = 71;
 	private static final int EDIT = 72;
+	private static final int RESET_PLACE = 73;
 
 	private final HudEditScreen screen;
 	private final HudEditHits hits = new HudEditHits();
@@ -154,7 +157,7 @@ final class HudEditCard {
 	// the settings of the element, looked up once per frame
 	private FloatSetting seeThrough;
 	private ColorSetting color;
-	private BooleanSetting background;
+	private EnumSetting<PanelStyle.Own> style;
 	private BooleanSetting glow;
 	private EnumSetting<PanelTheme> theme;
 	private EnumSetting<PanelDepth> depth;
@@ -162,8 +165,8 @@ final class HudEditCard {
 	private void lookUp(EditableHud element) {
 		seeThrough = settingOf(element, "see_through", FloatSetting.class);
 		color = settingOf(element, "accent", ColorSetting.class);
-		background = element.hudBackgroundSetting();
-		boolean panel = background == null || background.get();
+		style = element.hudStyleSetting();
+		boolean panel = style == null || !plainOf(style);
 		glow = panel ? element.hudGlowSetting() : null;
 		theme = panel ? element.hudThemeSetting() : null;
 		depth = panel ? element.hudDepthSetting() : null;
@@ -181,7 +184,7 @@ final class HudEditCard {
 		if (color != null) {
 			rows += ROW + (color.canUseMenu() ? ROW : 0);
 		}
-		if (background != null) {
+		if (style != null) {
 			rows += ROW;
 		}
 		if (glow != null) {
@@ -298,19 +301,13 @@ final class HudEditCard {
 		rowY += HEADER;
 		ui.fill(x + 1, rowY - 6, WIDTH - 2, 1, palette.cardBorder());
 
-		// size: four presets and the exact value
+		// size: the steps and the exact value
 		float scale = element.hudScale();
 		String value = HudEditScreen.sizeText(scale);
 		int valueWidth = ui.width(value);
 		label(ui, "Size", left, rowY);
 		int segmentRight = right - valueWidth - 8;
-		int chosen = -1;
-		for (int i = 0; i < SIZES.length; i++) {
-			if (Math.abs(SIZES[i] - scale) < 0.001f) {
-				chosen = i;
-			}
-		}
-		segmented(ui, SIZE, SIZE_LABELS, chosen, left + 52, rowY, segmentRight - left - 52, mouseX, mouseY);
+		segmented(ui, SIZE, PanelSizes.stepLabels(), PanelSizes.stepOf(scale), left + 52, rowY, segmentRight - left - 52, mouseX, mouseY);
 		ui.textRight(value, right, rowY + CONTROL / 2, palette.text());
 		rowY += ROW;
 
@@ -349,8 +346,8 @@ final class HudEditCard {
 				rowY = switchRow(ui, FOLLOW, "Menu color", color.usesMenu(), left, right, rowY, mouseX, mouseY);
 			}
 		}
-		if (background != null) {
-			rowY = switchRow(ui, BACKGROUND, "Background", background.get(), left, right, rowY, mouseX, mouseY);
+		if (style != null) {
+			rowY = switchRow(ui, BACKGROUND, "Plain", plainOf(style), left, right, rowY, mouseX, mouseY);
 		}
 		if (glow != null) {
 			rowY = switchRow(ui, GLOW, "Glow around it", glow.get(), left, right, rowY, mouseX, mouseY);
@@ -366,7 +363,7 @@ final class HudEditCard {
 			rowY += ROW;
 		}
 
-		// footer: reset this element, or open all its settings in the menu
+		// footer: reset this element, all of it or only its place, or open all its settings in the menu
 		rowY += 4;
 		ui.fill(x + 1, rowY - 4, WIDTH - 2, 1, palette.cardBorder());
 		// the element's own editor first, such as the info bar's segments, above reset and all settings
@@ -374,9 +371,12 @@ final class HudEditCard {
 			button(ui, EDIT, target.hudEditLabel(), left, rowY + 4, right - left, true, mouseX, mouseY);
 			rowY += CONTROL + 6;
 		}
-		int half = (right - left - 6) / 2;
-		button(ui, RESET, "Reset", left, rowY + 4, half, false, mouseX, mouseY);
-		button(ui, ALL_SETTINGS, "All settings", left + half + 6, rowY + 4, right - left - half - 6, target.hudEditSetting() == null, mouseX, mouseY);
+		int wide = (right - left - RESET_WIDTH - 2 * BUTTON_GAP) / 2;
+		int placeX = left + RESET_WIDTH + BUTTON_GAP;
+		int allX = placeX + wide + BUTTON_GAP;
+		button(ui, RESET, "Reset", left, rowY + 4, RESET_WIDTH, false, mouseX, mouseY);
+		button(ui, RESET_PLACE, "Reset place", placeX, rowY + 4, wide, false, mouseX, mouseY);
+		button(ui, ALL_SETTINGS, "All settings", allX, rowY + 4, right - allX, target.hudEditSetting() == null, mouseX, mouseY);
 	}
 
 	private static void label(Ui ui, String text, int x, int rowY) {
@@ -521,7 +521,7 @@ final class HudEditCard {
 		rows += common(EditableHud::hudThemeSetting) != null ? ROW : 0;
 		rows += common(EditableHud::hudGlowSetting) != null ? ROW : 0;
 		rows += common(EditableHud::hudDepthSetting) != null ? ROW : 0;
-		rows += common(EditableHud::hudBackgroundSetting) != null ? ROW : 0;
+		rows += common(EditableHud::hudStyleSetting) != null ? ROW : 0;
 		rows += common(HudEditCard::fontOf) != null ? ROW : 0;
 		return rows;
 	}
@@ -542,18 +542,12 @@ final class HudEditCard {
 		}
 		label(ui, "Size", left, rowY);
 		String value = sameSize ? HudEditScreen.sizeText(size) : MIXED;
-		int chosen = -1;
-		for (int i = 0; sameSize && i < SIZES.length; i++) {
-			if (Math.abs(SIZES[i] - size) < 0.001f) {
-				chosen = i;
-			}
-		}
 		int segmentRight = right - ui.width(value) - 8;
-		segmented(ui, SIZE, SIZE_LABELS, chosen, left + 52, rowY, segmentRight - left - 52, mouseX, mouseY);
+		segmented(ui, SIZE, PanelSizes.stepLabels(), sameSize ? PanelSizes.stepOf(size) : -1, left + 52, rowY, segmentRight - left - 52, mouseX, mouseY);
 		ui.textRight(value, right, rowY + CONTROL / 2, palette.text());
 		rowY += ROW;
 
-		rowY = groupSwitch(ui, common(EditableHud::hudBackgroundSetting), BACKGROUND, "Background", left, right, rowY, mouseX, mouseY);
+		rowY = groupPlainSwitch(ui, common(EditableHud::hudStyleSetting), left, right, rowY, mouseX, mouseY);
 		rowY = groupSwitch(ui, common(EditableHud::hudGlowSetting), GLOW, "Glow around it", left, right, rowY, mouseX, mouseY);
 		java.util.List<EnumSetting<PanelTheme>> themes = common(EditableHud::hudThemeSetting);
 		if (themes != null) {
@@ -591,12 +585,18 @@ final class HudEditCard {
 	/** A click on the shared card: each change is one step of the history. */
 	private void clickGroup(int id) {
 		screen.history.begin(screen.groupFeatures());
-		if (id >= SIZE && id < SIZE + SIZES.length) {
+		if (id >= SIZE && id < SIZE + PanelSizes.stepCount()) {
 			for (EditableHud element : screen.group) {
-				element.hudSetScale(Mth.clamp(SIZES[id - SIZE], element.hudMinScale(), element.hudMaxScale()));
+				element.hudSetScale(Mth.clamp(PanelSizes.step(id - SIZE), element.hudMinScale(), element.hudMaxScale()));
 			}
 		} else if (id == BACKGROUND) {
-			toggleAll(common(EditableHud::hudBackgroundSetting));
+			java.util.List<EnumSetting<PanelStyle.Own>> styles = common(EditableHud::hudStyleSetting);
+			if (styles != null) {
+				boolean plain = !Boolean.TRUE.equals(samePlain(styles));
+				for (EnumSetting<PanelStyle.Own> one : styles) {
+					setPlain(one, plain);
+				}
+			}
 		} else if (id == GLOW) {
 			toggleAll(common(EditableHud::hudGlowSetting));
 		} else if (id >= DEPTH && id < DEPTH + PanelDepth.values().length) {
@@ -614,6 +614,41 @@ final class HudEditCard {
 	}
 
 	/** Turns all on, or all off when all are on already. */
+	/** @return whether the element is drawn Plain: by its own choice or by the style of all panels */
+	private static boolean plainOf(EnumSetting<PanelStyle.Own> style) {
+		return style.get().resolve(ModFeatures.MENU == null ? PanelStyle.GLASS : ModFeatures.MENU.hudPanelStyle()) == PanelStyle.PLAIN;
+	}
+
+	/** Makes the element Plain or glass: by following the style of all panels where that is the one wanted, else by its own choice. */
+	private static void setPlain(EnumSetting<PanelStyle.Own> style, boolean plain) {
+		PanelStyle wanted = plain ? PanelStyle.PLAIN : PanelStyle.GLASS;
+		PanelStyle global = ModFeatures.MENU == null ? PanelStyle.GLASS : ModFeatures.MENU.hudPanelStyle();
+		style.set(global == wanted ? PanelStyle.Own.FOLLOW : plain ? PanelStyle.Own.PLAIN : PanelStyle.Own.GLASS);
+	}
+
+	/** @return whether all of the elements are Plain, or none, or null when they differ */
+	private static Boolean samePlain(java.util.List<EnumSetting<PanelStyle.Own>> styles) {
+		boolean first = plainOf(styles.getFirst());
+		for (EnumSetting<PanelStyle.Own> one : styles) {
+			if (plainOf(one) != first) {
+				return null;
+			}
+		}
+		return first;
+	}
+
+	private int groupPlainSwitch(Ui ui, java.util.List<EnumSetting<PanelStyle.Own>> styles, int left, int right, int rowY, int mouseX, int mouseY) {
+		if (styles == null) {
+			return rowY;
+		}
+		Boolean one = samePlain(styles);
+		int next = switchRow(ui, BACKGROUND, "Plain", one != null && one, left, right, rowY, mouseX, mouseY);
+		if (one == null) {
+			ui.textRight(MIXED, right - SwitchControl.TRACK_WIDTH - 6, rowY + CONTROL / 2, ui.palette.textSecondary());
+		}
+		return next;
+	}
+
 	private static void toggleAll(java.util.List<BooleanSetting> settings) {
 		boolean on = !Boolean.TRUE.equals(same(settings));
 		for (BooleanSetting setting : settings) {
@@ -695,8 +730,8 @@ final class HudEditCard {
 		}
 		EditableHud element = target;
 		Feature feature = element.hudFeature();
-		if (id >= SIZE && id < SIZE + SIZES.length) {
-			screen.setSize(element, SIZES[id - SIZE]);
+		if (id >= SIZE && id < SIZE + PanelSizes.stepCount()) {
+			screen.setSize(element, PanelSizes.step(id - SIZE));
 			UiSounds.click();
 			return true;
 		}
@@ -732,8 +767,8 @@ final class HudEditCard {
 			color.setUsesMenu(!color.usesMenu());
 			UiSounds.toggle(color.usesMenu());
 		} else if (id == BACKGROUND) {
-			background.set(!background.get());
-			UiSounds.toggle(background.get());
+			setPlain(style, !plainOf(style));
+			UiSounds.toggle(plainOf(style));
 		} else if (id == GLOW) {
 			glow.set(!glow.get());
 			UiSounds.toggle(glow.get());
@@ -743,6 +778,9 @@ final class HudEditCard {
 		} else if (id == RESET) {
 			element.hudReset();
 			element.hudResetStyle();
+			UiSounds.click();
+		} else if (id == RESET_PLACE) {
+			element.hudResetPosition();
 			UiSounds.click();
 		}
 		screen.history.finish();

@@ -3,6 +3,7 @@ package dev.tim1337.lumio.update;
 import dev.tim1337.lumio.ModFeatures;
 import dev.tim1337.lumio.api.LumioChat;
 import dev.tim1337.lumio.api.experimental.util.AddonUpdates;
+import dev.tim1337.lumio.api.experimental.util.FeatureGuard;
 import dev.tim1337.lumio.api.experimental.util.Logs;
 import dev.tim1337.lumio.api.experimental.util.Threads;
 import dev.tim1337.lumio.ui.HudStyle;
@@ -69,9 +70,10 @@ public final class Updates {
 		updater = new Updater(env, new UpdateHttp.Network(testServer), testServer);
 		WORKER.execute(() -> installed = updater.installedSinceLastRun());
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> startHelper());
-		ClientTickEvents.END_CLIENT_TICK.register(Updates::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(FeatureGuard.of("update check").tick(Updates::tick));
 		// the game's own title screen (with Lumio's main menu off) gets the check and the notice too, at its top right; the game's pause menu
 		// only the notice, so a check made in a world shows there
+		FeatureGuard noticeGuard = FeatureGuard.of("update notice").wholly();
 		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
 			boolean title = screen.getClass() == TitleScreen.class;
 			if (!title && screen.getClass() != PauseScreen.class) {
@@ -80,8 +82,11 @@ public final class Updates {
 			if (title) {
 				titleScreenShown();
 			}
+			if (noticeGuard.off()) {
+				return;
+			}
 			UpdateNotice notice = new UpdateNotice();
-			ScreenEvents.afterExtract(screen).register((shown, graphics, mouseX, mouseY, delta) -> {
+			ScreenEvents.afterExtract(screen).register(noticeGuard.screen((shown, graphics, mouseX, mouseY, delta) -> {
 				if (!UpdateNotice.shown()) {
 					return;
 				}
@@ -92,7 +97,7 @@ public final class Updates {
 				notice.draw(ui, width / PLAIN_SCALE - PLAIN_EDGE, PLAIN_EDGE, Math.round(mouseX / PLAIN_SCALE), Math.round(mouseY / PLAIN_SCALE));
 				Ui.setZoom(1f);
 				graphics.pose().popMatrix();
-			});
+			}));
 			ScreenMouseEvents.allowMouseClick(screen).register((shown, event) -> !notice.click(event.x() / PLAIN_SCALE, event.y() / PLAIN_SCALE));
 		});
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {

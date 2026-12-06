@@ -1,6 +1,7 @@
 package dev.tim1337.lumio.features.music;
 
 import dev.tim1337.lumio.ModFeatures;
+import dev.tim1337.lumio.api.experimental.draw.BoldText;
 import dev.tim1337.lumio.api.experimental.motion.AnimClock;
 import dev.tim1337.lumio.features.music.MusicService.Background;
 import dev.tim1337.lumio.features.music.MusicService.LyricLine;
@@ -11,7 +12,7 @@ import java.util.List;
 /**
  * The song and its lyrics in the info bar's song segment, in one fixed width. While music plays and no line is sung it shows the title and the
  * artist; a sung line replaces them, lit word by word or as a whole as set, with its adlib small after it; paused, the song comes back with a pause
- * icon; and when no line was sung for about six seconds (an instrumental part, the end of the lyrics) the song comes back until the next line
+ * icon and its artist, or its album, after a dot; and when no line was sung for about six seconds (an instrumental part, the end of the lyrics) the song comes back until the next line
  * starts. Changes cross-fade with a small slide: the old text rises out while the new one rises in, each with its own highlight box, which fades
  * with its line. A line wider than the room scrolls with the singing, keeping the sung word around the middle (see {@link BarScroll}), with soft
  * edges, and never jumps. Its adlibs stand in room kept after it when it is laid out, so they never move it, and stay with their own line.
@@ -49,6 +50,9 @@ public final class BarLyrics {
 	private static final int PAUSE_ICON = 7;
 	private static final float PAUSE_GAP = 4f;
 	private static final float ARTIST_GAP = 5f;
+	/** Between the title and the artist (or album) while paused (2026-11-29: they fill the room the paused song leaves). */
+	private static final String PAUSED_SEPARATOR = " · ";
+	private static final String CUT = "...";
 	/** The text's middle below its top, for the pause icon; the room above and below the text that a scrolling line may use. */
 	private static final float TEXT_MIDDLE = 4f;
 	private static final int CLIP_ABOVE = 6;
@@ -56,10 +60,6 @@ public final class BarLyrics {
 	private static final int SHADOW = 0x8C000000;
 	/** How fast a line ahead settles at its place and brightness when the row changed around it. */
 	private static final float AHEAD_RATE = 12f;
-	/** A song too long for its room scrolls at this speed in GUI pixels a second, resting at its start first, with this room between its end and its start. */
-	private static final float MARQUEE_SPEED = 18f;
-	private static final float MARQUEE_REST_SECONDS = 2f;
-	private static final float MARQUEE_GAP = 24f;
 	private static final float NANOS_PER_SECOND = 1e9f;
 	/** What a view shows when it is not a line. */
 	private static final int SONG = -1;
@@ -76,6 +76,9 @@ public final class BarLyrics {
 		float width;
 		float sung;
 		float scroll;
+		/** Sung again where it stands: how far it was sung the time before, and how long ago it started again, in seconds. */
+		float sungBefore;
+		float again = Float.MAX_VALUE;
 		/** The room kept after the line for its adlibs: its widest adlib and the gap before it, 0 without adlibs. */
 		float adlibRoom;
 		/** Its own highlight box, which stays with it while it fades out after the next line started. */
@@ -136,6 +139,14 @@ public final class BarLyrics {
 	private String title = "";
 	private String artist = "";
 	private float titleWidth;
+	/** While paused: the artist, or the album where the player names no artist, and the widths of it and of the separator before it. */
+	private String pausedExtra = "";
+	private float pausedExtraWidth;
+	private float separatorWidth;
+	/** The paused line as last fitted to a room: title and artist, each cut with "..." where it must be. */
+	private float pausedRoom = -1f;
+	private String pausedTitle = "";
+	private String pausedShownExtra = "";
 
 	BarLyrics(MusicFeature music) {
 		this.music = music;
@@ -163,6 +174,16 @@ public final class BarLyrics {
 		long at = music.lyricClockMs();
 		List<LyricLine> lines = MusicService.lyrics();
 		int key = wantedKey(lines, at);
+		if (key >= 0 && key != current.key && lines == shownLyrics && current.line != null && singsAgain(lines, key)) {
+			// the line shown is sung again: it stays, and only its being sung starts again
+			current.key = key;
+			current.line = lines.get(key);
+			current.sungBefore = current.sung;
+			current.sung = 0f;
+			current.again = 0f;
+			current.fillWord = -1;
+			current.adlibRoom = adlibRoom(ui, current.line);
+		}
 		if (key != current.key || lines != shownLyrics) {
 			// the first line ahead becomes the sung line where it stands, laid out already: the whole row moves up in one motion
 			View first = ahead[0];
@@ -224,6 +245,11 @@ public final class BarLyrics {
 		}
 	}
 
+	/** @return whether a line is the one shown, sung again right after itself in the same words */
+	private boolean singsAgain(List<LyricLine> lines, int key) {
+		return key > 0 && lines.get(key - 1) == current.line && LyricReplay.again(current.line, lines.get(key));
+	}
+
 	/**
 	 * @param full the room with the lyrics in it, which is also the most the song may take
 	 * @return the room the text wants now: all of it while a line is sung (short pauses between lines keep the line), otherwise only as much as the
@@ -238,9 +264,9 @@ public final class BarLyrics {
 		if (key >= 0) {
 			return full;
 		}
-		boolean paused = key == PAUSED;
 		measureSong(ui, track);
-		float song = songWidth + (paused ? PAUSE_ICON + PAUSE_GAP : 0f);
+		// the same room paused and playing, so the bar does not change width when the song is paused or goes on
+		float song = Math.max(songWidth, PAUSE_ICON + PAUSE_GAP + titleWidth + (pausedExtra.isEmpty() ? 0f : separatorWidth + pausedExtraWidth));
 		return Math.min(full, (float) Math.ceil(song));
 	}
 
@@ -305,6 +331,10 @@ public final class BarLyrics {
 		long after = current.line.timeMs();
 		while (aheadShown < ahead.length) {
 			int index = LyricTimes.nextMainIndex(lines, after);
+			while (index > 0 && LyricReplay.again(lines.get(index - 1), lines.get(index))) {
+				// the line before it sung again is no line ahead of its own: nothing moves as it is
+				index = LyricTimes.nextMainIndex(lines, lines.get(index).timeMs());
+			}
 			float start = cursor + NextLinePreview.GAP;
 			if (index < 0 || start >= room) {
 				return;
@@ -364,7 +394,7 @@ public final class BarLyrics {
 				int glyphColor = i < view.solid ? solid : Ui.withOpacity(color, bright * view.grown);
 				float gx = start + view.glyphX[i];
 				if (shadow) {
-					ui.textAtScaledBold(glyph, gx + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, (glyphColor >>> 24) / 255f));
+					BoldText.shadow(ui, glyph, gx + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, (glyphColor >>> 24) / 255f), glyphColor);
 				}
 				ui.textAtScaledBold(glyph, gx, top, 1f, glyphColor);
 			}
@@ -400,6 +430,7 @@ public final class BarLyrics {
 		view.line = line;
 		view.sung = 0f;
 		view.scroll = 0f;
+		view.again = Float.MAX_VALUE;
 		view.count = 0;
 		view.width = 0f;
 		view.adlibRoom = 0f;
@@ -434,11 +465,17 @@ public final class BarLyrics {
 		view.glyphX[view.count] = cursor;
 		view.width = cursor;
 		// room for the line's adlibs, kept from the start: an adlib appearing or leaving never moves the line
+		view.adlibRoom = adlibRoom(ui, line);
+	}
+
+	private float adlibRoom(Ui ui, LyricLine line) {
+		float most = 0f;
 		if (BarAdlibs.keepsRoom(music.barAdlibMode(), music.adlibsShown())) {
 			for (Background part : line.backgrounds()) {
-				view.adlibRoom = Math.max(view.adlibRoom, adlibOffset() + ui.widthScaled(part.text(), AdlibLayout.SCALE));
+				most = Math.max(most, adlibOffset() + ui.widthScaled(part.text(), AdlibLayout.SCALE));
 			}
 		}
+		return most;
 	}
 
 	/** Moves the sung part forward with the song and the scroll along with it. */
@@ -447,6 +484,7 @@ public final class BarLyrics {
 			return;
 		}
 		float wanted = MusicFeature.sungChars(view.line, at);
+		view.again = view.again == Float.MAX_VALUE ? view.again : view.again + dt;
 		view.sung = animated ? Math.max(view.sung, view.sung + (wanted - view.sung) * (1f - (float) Math.exp(-dt * SUNG_RATE))) : Math.max(view.sung, wanted);
 		float total = totalWidth(view);
 		float sungX = sungX(view, view.sung);
@@ -506,7 +544,8 @@ public final class BarLyrics {
 		view.boxShown = animated ? view.boxShown + ((shows ? 1f : 0f) - view.boxShown) * (1f - (float) Math.exp(-dt * BOX_FADE_RATE)) : shows ? 1f : 0f;
 		boxFrom = from;
 		boxTo = to;
-		view.box.follow(view.key, from, to, dt, animated, false);
+		// the same box for every time a line is sung again: it glides back to the first word
+		view.box.follow(0, from, to, dt, animated, false);
 	}
 
 	/** @return when a view's line is over, by the lyrics' clock: its last word's end, or without word timings its last estimated word's */
@@ -680,6 +719,7 @@ public final class BarLyrics {
 			LyricDots.draw(ui, view.line, music.lyricClockMs(), x - view.scroll, top + DOTS_MIDDLE, LINE_HEIGHT, Ui.withOpacity(lyricColor, alpha));
 			return;
 		}
+		float sungBefore = ModFeatures.MENU.animations() ? LyricReplay.before(view.again) : 0f;
 		for (int i = 0; i < view.count; i++) {
 			String glyph = view.glyphs[i];
 			if (glyph.isEmpty() || glyph.equals(" ")) {
@@ -692,6 +732,9 @@ public final class BarLyrics {
 			}
 			float edge = edgeAlpha(gx + gw / 2f - x, room, cutLeft, cutRight);
 			float sung = Math.max(0f, Math.min(1f, view.sung - i));
+			if (sungBefore > 0f) {
+				sung = Math.max(sung, sungBefore * Math.max(0f, Math.min(1f, view.sungBefore - i)));
+			}
 			boolean onIt = boxed && view.box.covers(view.glyphX[i] + gw / 2f);
 			int before = Ui.mix(dim, lit, sung);
 			// on the box the glyphs take its text color, as much as the box shows: once it has faded the word is as the rest of the sung line
@@ -702,7 +745,7 @@ public final class BarLyrics {
 			}
 			int glyphColor = Ui.withOpacity(shownColor, edge);
 			if (shadow) {
-				ui.textAtScaledBold(glyph, gx + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, (glyphColor >>> 24) / 255f));
+				BoldText.shadow(ui, glyph, gx + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, (glyphColor >>> 24) / 255f), glyphColor);
 			}
 			ui.textAtScaledBold(glyph, gx, top, 1f, glyphColor);
 		}
@@ -763,6 +806,10 @@ public final class BarLyrics {
 		}
 		measureSong(ui, track);
 		float room2 = room - (cursor - x);
+		if (paused) {
+			drawPausedSong(ui, cursor, top, room2, alpha, color, shadow);
+			return;
+		}
 		if (songWidth <= room2 + 0.5f) {
 			drawSongText(ui, cursor, top, alpha, color, shadow, true);
 			return;
@@ -772,24 +819,192 @@ public final class BarLyrics {
 			drawSongText(ui, cursor, top, alpha, color, shadow, false);
 			return;
 		}
-		// the title alone too long for the room: it moves slowly to the left and comes round again, after a rest at the start, never cut off
-		float loop = songWidth + MARQUEE_GAP;
-		float cycle = MARQUEE_REST_SECONDS + loop / MARQUEE_SPEED;
-		long cycleNanos = Math.max(1L, (long) (cycle * NANOS_PER_SECOND));
-		float at = (System.nanoTime() % cycleNanos) / NANOS_PER_SECOND;
-		float offset = at < MARQUEE_REST_SECONDS ? 0f : (at - MARQUEE_REST_SECONDS) * MARQUEE_SPEED;
-		ui.graphics.enableScissor(Math.round(cursor), Math.round(top) - CLIP_ABOVE, Math.round(cursor + room2), Math.round(top) + CLIP_BELOW);
+		// the title alone too long for the room: it scrolls to its end and back (EdgeScroll), the artist left out; without animations it is cut
+		if (moving()) {
+			drawScrolling(ui, title, true, cursor, top, room2, Ui.withOpacity(color, alpha), shadow);
+		} else {
+			drawCutTitle(ui, cursor, top, room2, alpha, color, shadow);
+		}
+	}
+
+	/** @return whether texts may scroll: not with the menu's Animations off, where they are cut with "..." instead */
+	private static boolean moving() {
+		return ModFeatures.MENU == null || ModFeatures.MENU.animations();
+	}
+
+	// the text scrolling in its room: which one, in how wide a room, since when, and its glyphs with where each starts, measured once per text
+	private String scrollText = "";
+	private boolean scrollBold;
+	private int scrollRoom = -1;
+	private long scrollSince;
+	private String[] scrollGlyphs = new String[0];
+	private float[] scrollGlyphX = new float[1];
+
+	/**
+	 * Draws a text longer than its room scrolling in it (2026-11-29): it rests, glides left at a calm speed with its next copy coming in behind a gap, time based and in
+	 * fractions of a pixel, clipped exactly to the room, and fades softly at an edge only while text is hidden there (see {@link EdgeScroll}).
+	 * Glyph by glyph, each at the place the text's own measure gives it, so each can fade on its own.
+	 *
+	 * @param color the text's color with its opacity
+	 */
+	private void drawScrolling(Ui ui, String text, boolean bold, float x, float top, float room, int color, boolean shadow) {
+		long now = System.nanoTime();
+		int wholeRoom = Math.round(room);
+		if (!text.equals(scrollText) || bold != scrollBold || wholeRoom != scrollRoom) {
+			// another text, or a room that changed: measured anew, and it starts again from its rest at the start
+			scrollText = text;
+			scrollBold = bold;
+			scrollRoom = wholeRoom;
+			scrollSince = now;
+			int count = text.length();
+			scrollGlyphs = new String[count];
+			scrollGlyphX = new float[count + 1];
+			for (int i = 0; i < count; i++) {
+				scrollGlyphs[i] = text.substring(i, i + 1);
+				scrollGlyphX[i + 1] = bold ? ui.boldWidthScaled(text.substring(0, i + 1), 1f) : ui.widthScaled(text.substring(0, i + 1), 1f);
+			}
+		}
+		float width = scrollGlyphX[scrollGlyphs.length];
+		float offset = EdgeScroll.offset(width, room, (now - scrollSince) / (double) NANOS_PER_SECOND);
+		// the left edge fades only while the text moves; on the right, text is always still coming
+		boolean hiddenLeft = offset > 0.01f;
+		float right = x + room;
+		int baseAlpha = color >>> 24;
+		float loop = EdgeScroll.loop(width);
+		ui.graphics.enableScissor((int) Math.floor(x), Math.round(top) - CLIP_ABOVE, (int) Math.ceil(right), Math.round(top) + CLIP_BELOW);
 		try {
-			drawSongText(ui, cursor - offset, top, alpha, color, shadow, true);
-			drawSongText(ui, cursor - offset + loop, top, alpha, color, shadow, true);
+			// the text and, past the gap, its next copy coming in behind it
+			for (int copy = 0; copy < 2; copy++) {
+				float start = x - offset + copy * loop;
+				for (int i = 0; i < scrollGlyphs.length; i++) {
+					float left = start + scrollGlyphX[i];
+					float end = start + scrollGlyphX[i + 1];
+					if (end < x || left > right) {
+						continue;
+					}
+					float shown = EdgeScroll.visibility(left, end, x, right, hiddenLeft, true);
+					if (shown <= 0.01f) {
+						continue;
+					}
+					int glyphColor = Math.round(baseAlpha * shown) << 24 | color & 0xFFFFFF;
+					if (shadow) {
+						int shade = Math.round(baseAlpha * shown * (SHADOW >>> 24) / 255f) << 24;
+						drawGlyph(ui, scrollGlyphs[i], bold, left + 0.5f, top + 0.7f, shade);
+					}
+					drawGlyph(ui, scrollGlyphs[i], bold, left, top, glyphColor);
+				}
+			}
 		} finally {
 			ui.graphics.disableScissor();
 		}
 	}
 
+	private static void drawGlyph(Ui ui, String glyph, boolean bold, float x, float top, int color) {
+		if (bold) {
+			ui.textAtScaledBold(glyph, x, top, 1f, color);
+		} else {
+			ui.textAtScaled(glyph, x, top, 1f, color);
+		}
+	}
+
+	/** Draws the title cut with "..." to the room, as it is without animations; the cut made once per room. */
+	private void drawCutTitle(Ui ui, float x, float top, float room, float alpha, int color, boolean shadow) {
+		float whole = Math.round(room);
+		if (whole != cutRoom || !title.equals(cutOf)) {
+			cutRoom = whole;
+			cutOf = title;
+			String cut = title;
+			while (!cut.isEmpty() && ui.boldWidthScaled(cut + CUT, 1f) > whole) {
+				cut = cut.substring(0, cut.length() - 1);
+			}
+			cutTitle = cut.stripTrailing() + CUT;
+		}
+		if (shadow) {
+			BoldText.shadow(ui, cutTitle, x + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, alpha), Ui.withOpacity(color, alpha));
+		}
+		ui.textAtScaledBold(cutTitle, x, top, 1f, Ui.withOpacity(color, alpha));
+	}
+
+	private float cutRoom = -1f;
+	private String cutOf = "";
+	private String cutTitle = "";
+
+	/**
+	 * The paused song (2026-11-29: the room after the title stayed empty): "True Love · Artist", the artist (or the album where there is none) dimmer.
+	 * An artist longer than its room scrolls in it while the title stays (see {@link #drawScrolling}); a title longer than the whole room scrolls
+	 * itself, without the artist. Without animations both are cut with "...", the artist first.
+	 */
+	private void drawPausedSong(Ui ui, float x, float top, float room, float alpha, int color, boolean shadow) {
+		if (moving()) {
+			drawPausedMoving(ui, x, top, room, alpha, color, shadow);
+			return;
+		}
+		// fitted again only when the room changes by a whole pixel, as it eases while the bar changes width
+		float whole = Math.round(room);
+		if (whole != pausedRoom) {
+			pausedRoom = whole;
+			fitPaused(ui, whole);
+		}
+		if (shadow) {
+			BoldText.shadow(ui, pausedTitle, x + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, alpha), Ui.withOpacity(color, alpha));
+		}
+		ui.textAtScaledBold(pausedTitle, x, top, 1f, Ui.withOpacity(color, alpha));
+		if (!pausedShownExtra.isEmpty()) {
+			int dim = Ui.withOpacity(color, alpha * ARTIST_ALPHA);
+			float after = x + titleWidth;
+			ui.textAtScaled(PAUSED_SEPARATOR, after, top, 1f, dim);
+			ui.textAtScaled(pausedShownExtra, after + separatorWidth, top, 1f, dim);
+		}
+	}
+
+	/** The least room an artist scrolls in: in less, the two fades would meet and it is left out. */
+	private static final float LEAST_SCROLL_ROOM = 2 * EdgeScroll.FADE;
+
+	/** The paused line with animations: the title fixed and the artist scrolling where it does not fit, or the title scrolling alone. */
+	private void drawPausedMoving(Ui ui, float x, float top, float room, float alpha, int color, boolean shadow) {
+		if (titleWidth > room + 0.5f) {
+			drawScrolling(ui, title, true, x, top, room, Ui.withOpacity(color, alpha), shadow);
+			return;
+		}
+		if (shadow) {
+			BoldText.shadow(ui, title, x + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, alpha), Ui.withOpacity(color, alpha));
+		}
+		ui.textAtScaledBold(title, x, top, 1f, Ui.withOpacity(color, alpha));
+		float rest = room - titleWidth - separatorWidth;
+		if (pausedExtra.isEmpty() || rest < LEAST_SCROLL_ROOM && pausedExtraWidth > rest + 0.5f) {
+			return;
+		}
+		int dim = Ui.withOpacity(color, alpha * ARTIST_ALPHA);
+		float after = x + titleWidth;
+		ui.textAtScaled(PAUSED_SEPARATOR, after, top, 1f, dim);
+		if (pausedExtraWidth <= rest + 0.5f) {
+			ui.textAtScaled(pausedExtra, after + separatorWidth, top, 1f, dim);
+		} else {
+			drawScrolling(ui, pausedExtra, false, after + separatorWidth, top, rest, dim, false);
+		}
+	}
+
+	/** Fits the paused line to a room, once per room: the artist cut first, the title only when not even a cut artist fits beside it. */
+	private void fitPaused(Ui ui, float room) {
+		float rest = room - titleWidth - separatorWidth;
+		if (titleWidth <= room + 0.5f) {
+			pausedTitle = title;
+			// a cut artist is shown only while more than the "..." of it fits
+			boolean fits = !pausedExtra.isEmpty() && rest >= ui.widthScaled(pausedExtra.charAt(0) + CUT, 1f);
+			pausedShownExtra = fits ? ui.fitScaled(pausedExtra, rest, 1f) : "";
+			return;
+		}
+		pausedShownExtra = "";
+		String cut = title;
+		while (!cut.isEmpty() && ui.boldWidthScaled(cut + CUT, 1f) > room) {
+			cut = cut.substring(0, cut.length() - 1);
+		}
+		pausedTitle = cut.stripTrailing() + CUT;
+	}
+
 	private void drawSongText(Ui ui, float x, float top, float alpha, int color, boolean shadow, boolean withArtist) {
 		if (shadow) {
-			ui.textAtScaledBold(title, x + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, alpha));
+			BoldText.shadow(ui, title, x + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, alpha), Ui.withOpacity(color, alpha));
 		}
 		ui.textAtScaledBold(title, x, top, 1f, Ui.withOpacity(color, alpha));
 		if (withArtist && !artist.isEmpty()) {
@@ -809,5 +1024,9 @@ public final class BarLyrics {
 		titleWidth = ui.boldWidthScaled(title, 1f);
 		artist = track.artist();
 		songWidth = titleWidth + (artist.isEmpty() ? 0f : ARTIST_GAP + ui.widthScaled(artist, 1f));
+		pausedExtra = !artist.isEmpty() ? artist : track.album() == null ? "" : track.album();
+		pausedExtraWidth = pausedExtra.isEmpty() ? 0f : ui.widthScaled(pausedExtra, 1f);
+		separatorWidth = ui.widthScaled(PAUSED_SEPARATOR, 1f);
+		pausedRoom = -1f;
 	}
 }

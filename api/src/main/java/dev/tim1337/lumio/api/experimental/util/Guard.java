@@ -18,9 +18,14 @@ public final class Guard {
 		try {
 			action.run();
 		} catch (RuntimeException e) {
-			if (FAILED.add(name)) {
-				Logs.warn("The {} failed and is skipped where it fails again", name, e);
-			}
+			failed(name, e);
+		}
+	}
+
+	/** Every failure comes through here: the game tests make it fail the scene. */
+	private static void failed(String name, RuntimeException e) {
+		if (FAILED.add(name)) {
+			Logs.warn("The {} failed and is skipped where it fails again", name, e);
 		}
 	}
 }

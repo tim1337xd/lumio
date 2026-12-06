@@ -53,7 +53,8 @@ final class SetupGroup {
 		List<Feature> own = new ArrayList<>(features.size());
 		for (FeatureView feature : features) {
 			Feature known = Adapters.featureOf(feature);
-			if (known != null) {
+			// a feature still being tested is never offered or switched here: the player turns it on on its page, where its tag says so
+			if (known != null && !known.isWorkInProgress()) {
 				own.add(known);
 			}
 		}

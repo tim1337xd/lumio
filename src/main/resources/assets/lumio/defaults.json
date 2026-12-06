@@ -31,9 +31,7 @@
       "menu" : false,
       "opacity" : 1
     },
-    "max_arrows" : 64,
-    "pearl_colors" : "ACCENT",
-    "range" : 128
+    "pearl_colors" : "ACCENT"
   },
   "block_overlay" : {
     "break_pulse" : false,

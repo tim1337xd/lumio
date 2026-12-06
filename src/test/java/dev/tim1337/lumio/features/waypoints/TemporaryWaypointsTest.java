@@ -27,6 +27,22 @@ class TemporaryWaypointsTest {
 	}
 
 	@Test
+	void renamedInPlaceItStaysTheSamePointWithItsDistanceLeftOut() {
+		dev.tim1337.lumio.api.experimental.waypoint.AddonWaypoints.Look look = dev.tim1337.lumio.api.experimental.waypoint.AddonWaypoints.Look.BLOCK_BEAM;
+		temps.showOwned(KEY, "Sphinx · Friend ·", 10, 64, 10, 0xC77DFF, true, look, NOW);
+		Waypoint point = temps.list().getFirst().point();
+		temps.distanceOwned(KEY, false);
+		temps.showOwned(KEY, "Sphinx · Friend", 10, 64, 10, 0xC77DFF, true, look, NOW + 50);
+		assertTrue(point == temps.list().getFirst().point(), "only the name changed: the same point, so its label eases and keeps its settling");
+		assertEquals("Sphinx · Friend", point.name());
+		assertEquals("Sphinx · Friend", temps.list().getFirst().name());
+		assertTrue(point.noDistance(), "its distance stays left out");
+		assertEquals(1, temps.group().points().size());
+		temps.showOwned(KEY, "Sphinx · Friend", 12, 64, 10, 0xC77DFF, true, look, NOW + 100);
+		assertTrue(temps.list().getFirst().point().noDistance(), "moved: a new point, the distance still left out");
+	}
+
+	@Test
 	void theChatsLimitsLeaveItAlone() {
 		temps.showOwned(KEY, "Hotspot", 0, 64, 0, 0, true, NOW);
 		// more chat waypoints than allowed push out only the chat's oldest
@@ -58,5 +74,33 @@ class TemporaryWaypointsTest {
 		assertEquals(1, temps.list().size());
 		assertEquals(0xFF9F0A, point.rgb());
 		assertFalse(point.noLabel());
+	}
+
+	@Test
+	void aFlatOneHasNoBeamAndTheHotspotKeepsItsLook() {
+		temps.showOwned("lumio-skyblock:burrow_guess", "Burrow guess", 5, 70, 5, 0xB18CFF, true, dev.tim1337.lumio.api.experimental.waypoint.AddonWaypoints.Look.FLAT, NOW);
+		temps.showOwned(KEY, "Hotspot", 0, 64, 0, 0, true, NOW);
+		assertTrue(temps.list().get(0).point().flat());
+		assertFalse(temps.list().get(1).point().flat());
+		// turning flat into the beam's look is a change too
+		temps.showOwned("lumio-skyblock:burrow_guess", "Burrow guess", 5, 70, 5, 0xB18CFF, true, dev.tim1337.lumio.api.experimental.waypoint.AddonWaypoints.Look.BEAM, NOW + 1);
+		assertEquals(2, temps.list().size());
+		assertFalse(temps.list().stream().anyMatch(temp -> temp.point().flat()));
+	}
+
+	/** A shared rare mob (2026-12-02): the whole block with the strong beam, seen through walls, its label first and never giving way. */
+	@Test
+	void aSharedOneIsTheStrongestMarkerAndRanksAboveTheTarget() {
+		temps.showOwned("lumio-skyblock:diana_shared_friend_sphinx", "Sphinx · Friend ·", 5, 70, 5, 0xC77DFF, true,
+			dev.tim1337.lumio.api.experimental.waypoint.AddonWaypoints.Look.SHARED, NOW);
+		temps.rankOwned("lumio-skyblock:diana_shared_friend_sphinx", dev.tim1337.lumio.api.experimental.waypoint.AddonWaypoints.Rank.SHARED);
+		Waypoint shared = temps.list().getFirst().point();
+		assertTrue(shared.posted());
+		assertTrue(shared.flat(), "seen through walls");
+		assertTrue(shared.wholeBlock());
+		assertTrue(shared.flatBeam());
+		assertFalse(shared.lesser(), "a solid marker");
+		assertTrue(shared.labelAbove());
+		assertFalse(shared.labelFirst(), "above the target, not the target");
 	}
 }

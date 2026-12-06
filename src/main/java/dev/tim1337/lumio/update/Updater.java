@@ -263,9 +263,13 @@ final class Updater {
 				download(asset, part, done, total);
 				done += asset.size();
 				String api = source == UpdateSources.LUMIO ? null : newApi != null ? newApi : env.api();
-				String reason = JarCheck.problem(part, asset, new JarCheck.Expected(source.modId(), pick.version(), env.minecraft(), env.java(), env.loader(), api));
+				// the signature is checked before the jar is opened at all: an unsigned file is never read as a jar
+				String reason = JarCheck.fileProblem(part, asset);
 				if (reason == null && !ReleaseSignature.verify(part, signature, env.releaseKey())) {
 					reason = NOT_VERIFIED;
+				}
+				if (reason == null) {
+					reason = JarCheck.modProblem(part, new JarCheck.Expected(source.modId(), pick.version(), env.minecraft(), env.java(), env.loader(), api));
 				}
 				if (reason != null) {
 					throw new UpdateFailed(reason);

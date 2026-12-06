@@ -97,7 +97,7 @@ class UpdateSourcesTest {
 		assertEquals(ReleaseSignature.PUBLIC_KEY, UpdateSources.releaseKey(true, server, testKey), "a release: its own key alone");
 		assertEquals(ReleaseSignature.PUBLIC_KEY, UpdateSources.releaseKey(false, null, testKey), "no test server: the release key");
 		assertEquals(ReleaseSignature.PUBLIC_KEY, UpdateSources.releaseKey(false, server, null), "no test key: the release key");
-		assertEquals(testKey, UpdateSources.releaseKey(false, server, testKey), "a developer's build with the debug add-on's server and key");
+		assertEquals(testKey, UpdateSources.releaseKey(false, server, testKey), "a developer's build with a test server and its key");
 		// a file the test server signed: a developer's build takes it, a release build rejects it
 		java.nio.file.Path file = java.nio.file.Files.write(dir.resolve("lumio-9.9.9-26.3.jar"), new byte[] {1, 2, 3});
 		java.security.Signature signer = java.security.Signature.getInstance("Ed25519");

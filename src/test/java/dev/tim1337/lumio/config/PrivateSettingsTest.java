@@ -58,16 +58,16 @@ class PrivateSettingsTest {
 
 	@Test
 	void privateSettingsAreKnownWithTheirFeature() {
-		assertTrue(FeatureManager.isPrivate("music", "cider_token"));
-		assertTrue(FeatureManager.isPrivate("slayer_phase", "carry_name"));
-		assertTrue(FeatureManager.isPrivate("party_commands", "whitelist"));
-		assertTrue(FeatureManager.isPrivate("menus", "last_server_ip"));
-		assertTrue(FeatureManager.isPrivate("debug_general", "tools"), "every setting of a debugging tool");
-		assertTrue(FeatureManager.isPrivate("debug_log", "enabled"));
+		assertTrue(SharedConfig.isPrivate("music", "cider_token"));
+		assertTrue(SharedConfig.isPrivate("slayer_phase", "carry_name"));
+		assertTrue(SharedConfig.isPrivate("party_commands", "whitelist"));
+		assertTrue(SharedConfig.isPrivate("menus", "last_server_ip"));
+		assertTrue(SharedConfig.isPrivate("debug_general", "tools"), "every setting of a debugging tool");
+		assertTrue(SharedConfig.isPrivate("debug_log", "enabled"));
 		// the same names in another feature are ordinary settings
-		assertFalse(FeatureManager.isPrivate("item_list", "items"));
-		assertFalse(FeatureManager.isPrivate("party_commands", "title_text"));
-		assertFalse(FeatureManager.isPrivate(null, "cider_token"));
+		assertFalse(SharedConfig.isPrivate("item_list", "items"));
+		assertFalse(SharedConfig.isPrivate("party_commands", "title_text"));
+		assertFalse(SharedConfig.isPrivate(null, "cider_token"));
 	}
 
 	@Test
@@ -76,7 +76,7 @@ class PrivateSettingsTest {
 		blocked.set("SomePlayer");
 		title.set("Hello");
 		tools.set(true);
-		String exported = FeatureManager.decode(FeatureManager.exportText());
+		String exported = SharedConfig.decode(SharedConfig.exportText());
 		assertFalse(exported.contains("FriendOne"));
 		assertFalse(exported.contains("SomePlayer"));
 		JsonObject root = JsonParser.parseString(exported).getAsJsonObject();
@@ -91,7 +91,7 @@ class PrivateSettingsTest {
 		title.set("before");
 		tools.set(false);
 		String foreign = "{\"" + ID + "\":{\"whitelist\":\"theirs\",\"blocked\":\"Them\",\"title_text\":\"after\"},\"" + DEBUG_ID + "\":{\"tools\":true}}";
-		assertTrue(FeatureManager.apply(foreign, Set.of(ConfigPart.FEATURES), feature -> true, false));
+		assertTrue(SharedConfig.apply(foreign, Set.of(ConfigPart.FEATURES), feature -> true, false));
 		assertEquals("mine", whitelist.get());
 		assertEquals("", blocked.get());
 		assertEquals("after", title.get());

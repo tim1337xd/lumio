@@ -1,7 +1,6 @@
 package dev.tim1337.lumio.features.music;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -16,7 +15,6 @@ class LyricTonesTest {
 	private static final int[] COLORS = {0xE8B040, 0x4A7CF0, 0x45C870, 0xF06AB0, 0x1A2340, 0x8A8F94};
 	private static final float DARK = 0.02f;
 	private static final float MID = 0.3f;
-	private static final float DUSK = 0.2f;
 	private static final float BRIGHT = 0.7f;
 	private static final float[] BACKGROUNDS = {DARK, MID, BRIGHT};
 	/** Rounding to whole channels may cost a hair of contrast. */
@@ -79,13 +77,9 @@ class LyricTonesTest {
 			CutoutWords.tones(color, color, DARK, 0f, tones, dimmed);
 			assertEquals(0f, shadow(tones), "none before the night: " + Integer.toHexString(color));
 			CutoutWords.tones(color, color, BRIGHT, 0f, tones, dimmed);
-			assertEquals(0f, shadow(tones), "none before the bright day: " + Integer.toHexString(color));
+			assertTrue(shadow(tones) > 0f, "before the bright day the light words need one: " + Integer.toHexString(color));
+			assertTrue(shadow(tones) <= LyricTones.SHADOW_MOST + 0.005f);
 		}
-		// gold before a dim middle background (dusk): neither its tint nor a deep gold that still has color reads well enough, so the tint gets a shadow
-		CutoutWords.tones(0xE8B040, 0xE8B040, DUSK, 0f, tones, dimmed);
-		assertTrue(shadow(tones) > 0f, "a shadow for gold at dusk");
-		assertTrue(LyricTones.light(0xFFE8B040, DUSK), "on a tint");
-		assertTrue(shadow(tones) <= LyricTones.SHADOW_MOST);
 	}
 
 	@Test
@@ -154,7 +148,7 @@ class LyricTonesTest {
 	}
 
 	@Test
-	void lightWordsBeforeTheDarkDeepOnesBeforeTheBright() {
+	void theWordsLookTheSameWhereverTheyStand() {
 		int[] tones = new int[N];
 		int[] dimmed = new int[N];
 		for (int color : COLORS) {
@@ -166,9 +160,9 @@ class LyricTonesTest {
 			assertTrue((tone(tones, CutoutWords.Tone.GLOW) >>> 24) > 0, "and glows");
 			CutoutWords.tones(color, color, BRIGHT, 0f, tones, dimmed);
 			int day = tone(tones, CutoutWords.Tone.WORD);
-			assertTrue(LyricTones.luminance(day) <= LyricTones.DEEP_MOST_LUMINANCE + 0.01f, "a deep tone before the bright: " + Integer.toHexString(day));
-			assertTrue(LyricTones.saturation(day) >= LyricTones.DEEP_LEAST_SATURATION - 0.05f, "and saturated: " + Integer.toHexString(day));
-			assertEquals(0, tone(tones, CutoutWords.Tone.GLOW) >>> 24, "no light glow to wash it out");
+			assertTrue(LyricTones.luminance(day) >= LyricTones.luminance(night) - 0.01f, "as light before the bright, never a dark tone: " + Integer.toHexString(day));
+			assertEquals(LyricTones.WHITE, tone(tones, CutoutWords.Tone.SUNG), "the word being sung is white there too");
+			assertEquals(0xFF000000 | color, tone(tones, CutoutWords.Tone.GLOW), "and the glow has its full color");
 		}
 	}
 
@@ -201,12 +195,15 @@ class LyricTonesTest {
 					}
 					assertTrue(contrast(dimmed[LyricTones.Classic.SUNG.ordinal()], shaded) >= LyricTones.SUNG_CONTRAST * SLACK, "an older line of " + name);
 				}
-				// before the bright, the text is the deep line color, and no light glow washes it out
+				// before the bright as before the dark: light text in the color chosen, or a tint where that is too dark, and its glow
 				LyricTones.classic(text, color, 0.55f, BRIGHT, 0f, tones, dimmed);
-				int sung = tones[LyricTones.Classic.SUNG.ordinal()];
-				assertTrue(LyricTones.luminance(sung) <= LyricTones.DEEP_MOST_LUMINANCE + 0.01f && LyricTones.saturation(sung) >= NOT_GREY, "deep before the bright: " + Integer.toHexString(sung));
-				assertTrue(hueApart(sung, 0xFF000000 | color) <= SAME_HUE, "in the line's hue");
-				assertEquals(0, tones[LyricTones.Classic.GLOW.ordinal()] >>> 24);
+				assertTrue(LyricTones.luminance(tones[LyricTones.Classic.SUNG.ordinal()]) > 0.4f, "light before the bright: " + Integer.toHexString(tones[LyricTones.Classic.SUNG.ordinal()]));
+				assertEquals(0xFF000000 | color, tones[LyricTones.Classic.GLOW.ordinal()]);
+				for (int[] of : new int[][] {tones, dimmed}) {
+					assertTrue(text != 0xFFFFFF || LyricTones.luminance(of[LyricTones.Classic.TINTED.ordinal()]) >= Math.min(BRIGHT * 1.2f, 0.8f), "lighter than the bright behind it");
+				}
+				assertTrue(text != 0xFFFFFF || LyricTones.luminance(tones[LyricTones.Classic.SUNG.ordinal()]) > LyricTones.luminance(tones[LyricTones.Classic.TINTED.ordinal()]) * 1.15f,
+					"the waiting part is dimmer before the bright too: " + Integer.toHexString(tones[LyricTones.Classic.TINTED.ordinal()]));
 			}
 		}
 	}
@@ -221,19 +218,17 @@ class LyricTonesTest {
 				assertTrue(hueApart(fitted, vivid) <= SAME_HUE, "same hue: " + Integer.toHexString(fitted));
 			}
 		}
-		assertFalse(LyricTones.light(0xE8B040, BRIGHT), "deep words before the bright");
-		assertTrue(LyricTones.light(0xE8B040, DARK), "light words before the dark");
 	}
 
 	@Test
 	void aMixedBackgroundIsReadAgainstAllOfIt() {
 		int[] tones = new int[N];
 		int[] dimmed = new int[N];
-		// dark leaves below, the bright day sky above: deep words would be lost on the leaves, so they are light, with a shadow for the sky
+		// dark leaves below, the bright day sky above: light words, with a shadow for the sky
 		for (int color : COLORS) {
 			float darkest = 0.05f;
 			float brightest = 0.45f;
-			CutoutWords.tones(color, color, darkest, brightest, 0f, LyricTones.LARGE_CONTRAST, LyricTones.LARGE_CONTRAST, tones, dimmed);
+			CutoutWords.tones(color, color, brightest, 0f, LyricTones.LARGE_CONTRAST, LyricTones.LARGE_CONTRAST, tones, dimmed);
 			String name = Integer.toHexString(color);
 			int word = tone(tones, CutoutWords.Tone.WORD);
 			assertTrue(LyricTones.luminance(word) > 0.4f, "light words before leaves and sky: " + name);
@@ -241,10 +236,6 @@ class LyricTonesTest {
 			assertTrue(shadow > 0f, "with a shadow: " + name);
 			assertTrue(contrast(word, LyricTones.shaded(darkest, shadow)) >= LyricTones.LARGE_CONTRAST * SLACK, "against the leaves: " + name);
 		}
-		// the bright sky above the bright sand: deep words, read against the darker of the two
-		CutoutWords.tones(0x4A7CF0, 0x4A7CF0, 0.45f, 0.7f, 0f, LyricTones.LARGE_CONTRAST, LyricTones.LARGE_CONTRAST, tones, dimmed);
-		assertTrue(contrast(tone(tones, CutoutWords.Tone.WORD), 0.45f) >= LyricTones.LARGE_CONTRAST * SLACK);
-		assertTrue(contrast(tone(tones, CutoutWords.Tone.WORD), 0.7f) >= LyricTones.LARGE_CONTRAST * SLACK);
 	}
 
 	@Test
@@ -264,26 +255,13 @@ class LyricTonesTest {
 		for (int color : COLORS) {
 			for (int step = 0; step <= 20; step++) {
 				float behind = step / 20f;
-				CutoutWords.tones(color, color, behind, behind, 0f, LyricTones.SMALL_CONTRAST, LyricTones.SMALL_CONTRAST, tones, dimmed);
+				CutoutWords.tones(color, color, behind, 0f, LyricTones.SMALL_CONTRAST, LyricTones.SMALL_CONTRAST, tones, dimmed);
 				String name = Integer.toHexString(color) + " before " + behind;
 				float shaded = LyricTones.shaded(behind, shadow(tones));
 				assertTrue(contrast(tone(tones, CutoutWords.Tone.SMALL), shaded) >= LyricTones.SMALL_CONTRAST * SLACK, "small word, " + name);
 				assertTrue(contrast(tone(tones, CutoutWords.Tone.ON_DARK), tone(tones, CutoutWords.Tone.DARK_TILE)) >= LyricTones.SMALL_CONTRAST * SLACK, "letters, " + name);
 			}
 		}
-	}
-
-	@Test
-	void goldBeforeTheBrightSkyIsARichOrangeGold() {
-		int[] tones = new int[N];
-		int[] dimmed = new int[N];
-		CutoutWords.tones(0xE8B040, 0xE8B040, 0.38f, 0f, tones, dimmed);
-		int word = tone(tones, CutoutWords.Tone.WORD);
-		assertTrue(LyricTones.saturation(word) >= 0.9f, "saturated: " + Integer.toHexString(word));
-		assertTrue(LyricTones.hue(word) < 33f, "turned toward orange, no olive: " + LyricTones.hue(word));
-		assertTrue((word >> 16 & 0xFF) >= 130, "as light as 3:1 allows: " + Integer.toHexString(word));
-		assertTrue(LyricTones.luminance(tone(tones, CutoutWords.Tone.SUNG)) < LyricTones.luminance(word), "the sung word is deeper");
-		assertTrue(LyricTones.saturation(tone(dimmed, CutoutWords.Tone.WORD)) < LyricTones.saturation(word), "a line already sung recedes though it cannot get lighter");
 	}
 
 	@Test

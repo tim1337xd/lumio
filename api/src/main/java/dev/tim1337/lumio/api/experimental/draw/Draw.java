@@ -3,6 +3,7 @@ package dev.tim1337.lumio.api.experimental.draw;
 import dev.tim1337.lumio.api.draw.Canvas;
 import dev.tim1337.lumio.api.spi.Backend;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.Mth;
 
@@ -41,6 +42,76 @@ public final class Draw {
 
 	public static float zoom() {
 		return zoom;
+	}
+
+	/** Set by Lumio while a panel in the Plain style draws (text only over the game): what a panel adds beyond text, such as a chart ring, is left out then. */
+	private static boolean plain;
+
+	/** For Lumio only: whether the panel drawn from now on is Plain. */
+	public static void setPlain(boolean value) {
+		plain = value;
+	}
+
+	/** @return whether the panel being drawn is in the Plain style: its surfaces are not drawn, and a chart that needs a body of its own is best left out */
+	public static boolean plain() {
+		return plain;
+	}
+
+	/** Set by Lumio while text is drawn in the game's pixel font (the Font setting "Minecraft", or a part of the screen that keeps it). */
+	private static boolean pixelFont;
+
+	/** For Lumio only: whether text is drawn in the game's pixel font from now on. */
+	public static void setPixelFont(boolean value) {
+		pixelFont = value;
+	}
+
+	/**
+	 * @return whether text is drawn in the game's pixel font now: it is sharp only at whole screen pixels per font pixel, so what lies beside it
+	 *     (a drop shadow, a world label's size) is best made of whole font pixels too
+	 */
+	public static boolean pixelFont() {
+		return pixelFont;
+	}
+
+	/** Text asked below this size is secondary text; in the pixel font it is never drawn below this share of the full size. */
+	private static final float SMALLER_BELOW = 0.95f;
+	private static final float LEAST_SMALLER = 0.66f;
+
+	/**
+	 * The size the pixel font draws text asked at a scale: a whole number of screen pixels per font pixel. Smaller, secondary text (units,
+	 * sub-lines) cannot be shrunk a little: it takes the next smaller whole size where that is not much smaller (2 beside 3, 3 beside 4), and
+	 * otherwise the full size.
+	 *
+	 * @param scale  the size asked, as a share of regular text
+	 * @param pixels screen pixels per menu pixel where it is drawn (the GUI scale times the zoom)
+	 * @return menu pixels per font pixel
+	 */
+	public static float wholePixelScale(float scale, float pixels) {
+		if (scale >= SMALLER_BELOW) {
+			return Math.max(1, Math.round(scale * pixels)) / pixels;
+		}
+		int full = Math.max(1, Math.round(pixels));
+		int smaller = full - 1;
+		return (smaller >= 1 && smaller >= full * LEAST_SMALLER ? smaller : full) / pixels;
+	}
+
+	/**
+	 * @return a length in menu pixels made whole screen pixels where it is drawn now (at the current zoom), at least one: a drop shadow under text
+	 *     then lies exactly a pixel or two off it and stays crisp at any size
+	 */
+	public static float wholeScreenPixels(float menuPixels) {
+		return wholeScreenPixels(menuPixels, (float) Minecraft.getInstance().getWindow().getGuiScale() * zoom);
+	}
+
+	/** @return as {@link #wholeScreenPixels(float)}, with {@code pixels} screen pixels per menu pixel */
+	public static float wholeScreenPixels(float menuPixels, float pixels) {
+		float perMenuPixel = Math.max(1e-3f, pixels);
+		return Math.max(1, Math.round(menuPixels * perMenuPixel)) / perMenuPixel;
+	}
+
+	/** @return one font pixel of the pixel font's text asked at this scale, in the menu pixels drawn now (at the current zoom) */
+	public static float pixelFontPixel(float scale) {
+		return wholePixelScale(scale, (float) Minecraft.getInstance().getWindow().getGuiScale() * zoom);
 	}
 
 	/** @return the color with its alpha multiplied by the factor */

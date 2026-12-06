@@ -8,6 +8,7 @@ import dev.tim1337.lumio.api.experimental.draw.TextScale;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
+import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
 /**
@@ -36,6 +37,25 @@ public final class WaypointLook {
 	private static final float HALO_HALF_WIDTH = 0.32f;
 	private static final float CORE_OPACITY = 0.8f;
 	private static final float HALO_OPACITY = 0.28f;
+	/**
+	 * The add-on's beam (2026-12-01): a slim column about a fifth of a block across, never thinner on the screen than 2 pixels nor wider than 6 at
+	 * 1080 lines, whatever the distance; the middle half of its width is solid, the rest a soft edge fading to clear on each side.
+	 */
+	private static final float SLIM_WIDTH_BLOCKS = 0.2f;
+	private static final float SLIM_LEAST_PIXELS = 2f;
+	private static final float SLIM_MOST_PIXELS = 6f;
+	private static final float SLIM_CORE_SHARE = 0.5f;
+	/** The share of the slim beam's height that is solid; above it fades out. */
+	private static final float SLIM_SOLID_SHARE = 0.45f;
+	/**
+	 * The beam of a place another player posted (2026-12-02, a shared rare mob): thicker than the slim one, about a third of a block across and
+	 * between 3 and 8 pixels on the screen at 1080 lines, with a soft glow this many times as wide around it, this strong.
+	 */
+	private static final float STRONG_WIDTH_BLOCKS = 0.32f;
+	private static final float STRONG_LEAST_PIXELS = 3f;
+	private static final float STRONG_MOST_PIXELS = 8f;
+	private static final float STRONG_GLOW_WIDTH = 3f;
+	private static final float STRONG_GLOW_OPACITY = 0.22f;
 	/** How far the box stands out of the block, in blocks. */
 	private static final float BOX_GROW = 0.004f;
 	/** The share of the way to the camera the box and its lines are pulled by: the same place on the screen, in front of the block. */
@@ -68,14 +88,28 @@ public final class WaypointLook {
 	private static final int LABEL_PAD = 4;
 	private static final int NUMBER = 10;
 	private static final float DIM = 0.5f;
-	/** The plain label: its height and padding, the gap before the distance, and its soft shadow (a dark glow and a drop under the text). */
+	/** The plain label: its height and padding, the gap before the distance, and its shadow, a crisp drop of whole screen pixels (2026-12-02). */
 	private static final int PLAIN_HEIGHT = 14;
 	private static final int PLAIN_PAD = 3;
 	private static final int PLAIN_GAP = 5;
-	private static final float PLAIN_SHADOW_SPREAD = 5f;
-	private static final int PLAIN_SHADOW = 0x55000000;
 	private static final float PLAIN_DROP = 0.75f;
 	private static final int PLAIN_DROP_COLOR = 0x8C000000;
+	/**
+	 * Between a label's name and its distance a middle dot ("Guess · 77 m") in the distance's look, in the middle of this room from the end of the
+	 * name to the start of the distance, in label pixels: the same in either font (both have the dot). A name that ends with its own dot keeps the
+	 * plain gap.
+	 */
+	private static final String SEPARATOR = "·";
+	private static final char SEPARATOR_CHAR = '·';
+	private static final float PLAIN_SEPARATOR_ROOM = 10f;
+	private static final float BOXED_SEPARATOR_ROOM = 8f;
+	private static final int BOXED_GAP = 4;
+	/** How tall the game font's glyphs are, descenders included, in GUI pixels at the body size. */
+	private static final float GLYPH_PIXELS = 8f;
+	/** The kinds of label {@link #drawnBox} knows: with a background, plain, and with an icon. */
+	public static final int INK_BOXED = 0;
+	public static final int INK_PLAIN = 1;
+	public static final int INK_ICON = 2;
 	/** The icon label's tile: its least side, in GUI pixels, and how far the icon stands in from its edge, as a share of the side. */
 	private static final int ICON_LEAST = 8;
 	private static final float ICON_INSET = 0.18f;
@@ -107,6 +141,91 @@ public final class WaypointLook {
 		int clear = argb(rgb, 0f);
 		ribbon(pose, consumer, x, y, z, top, sideX, sideZ, HALO_HALF_WIDTH, halo, clear);
 		ribbon(pose, consumer, x, y, z, top, sideX, sideZ, CORE_HALF_WIDTH, core, argb(rgb, CORE_OPACITY * opacity * 0.3f));
+	}
+
+	/**
+	 * Adds one clean beam standing on a block: a column turned to the camera, so it looks the same from every side, with a solid core and soft edges,
+	 * solid in its lower part and fading out toward its top. Slim since 2026-12-01 (before, its core alone was at least 6 pixels wide and each soft
+	 * edge 5 more): about a fifth of a block across in the world, kept between 2 and 6 pixels on the screen at 1080 lines at any distance (see
+	 * {@link #wideBeamHalfWidth}); used for the Diana burrow guess and the rare mobs shared in party chat.
+	 *
+	 * @param pixelAngle the angle of one screen pixel at one block, as for {@link #outlineAt}
+	 */
+	public static void wideBeam(PoseStack.Pose pose, VertexConsumer consumer, float x, float y, float z, int rgb, float opacity, float height,
+		float pixelAngle) {
+		float length = (float) Math.sqrt(x * x + z * z);
+		float sideX = length < 1e-4f ? 1f : -z / length;
+		float sideZ = length < 1e-4f ? 0f : x / length;
+		float half = wideBeamHalfWidth(length, pixelAngle);
+		float core = half * SLIM_CORE_SHARE;
+		float edge = half - core;
+		float solidTop = y + height * SLIM_SOLID_SHARE;
+		float alpha = CORE_OPACITY * opacity;
+		// the lower part solid, the upper one fading out: each a core with a soft edge on both sides
+		column(pose, consumer, x, z, sideX, sideZ, core, edge, y, solidTop, argb(rgb, alpha), argb(rgb, alpha));
+		column(pose, consumer, x, z, sideX, sideZ, core, edge, solidTop, y + height, argb(rgb, alpha), argb(rgb, 0f));
+	}
+
+	/** One band of the slim beam, from {@code bottom} to {@code top}: the core, and a soft edge on each side fading to clear; one winding throughout. */
+	private static void column(PoseStack.Pose pose, VertexConsumer consumer, float x, float z, float sideX, float sideZ, float core, float edge,
+		float bottom, float top, int bottomColor, int topColor) {
+		int bottomClear = bottomColor & 0x00FFFFFF;
+		int topClear = topColor & 0x00FFFFFF;
+		float[] across = {-core - edge, -core, core, core + edge};
+		int[] bottoms = {bottomClear, bottomColor, bottomColor, bottomClear};
+		int[] tops = {topClear, topColor, topColor, topClear};
+		for (int i = 0; i < across.length - 1; i++) {
+			float ax = x + sideX * across[i];
+			float az = z + sideZ * across[i];
+			float bx = x + sideX * across[i + 1];
+			float bz = z + sideZ * across[i + 1];
+			vertex(pose, consumer, ax, bottom, az, bottoms[i]);
+			vertex(pose, consumer, bx, bottom, bz, bottoms[i + 1]);
+			vertex(pose, consumer, bx, top, bz, tops[i + 1]);
+			vertex(pose, consumer, ax, top, az, tops[i]);
+		}
+	}
+
+	/**
+	 * @return how wide the beam of {@link #wideBeam} is at a place this far away (across the ground from the camera), its soft edges included, in
+	 *         blocks to each side of its middle: a fifth of a block across, kept between 2 and 6 pixels on the screen at 1080 lines
+	 */
+	public static float wideBeamHalfWidth(double distance, float pixelAngle) {
+		float pixel = (float) Math.max(0.0, distance) * pixelAngle;
+		return Math.clamp(SLIM_WIDTH_BLOCKS, SLIM_LEAST_PIXELS * pixel, SLIM_MOST_PIXELS * pixel) / 2f;
+	}
+
+	/**
+	 * Adds the beam of a place another player posted (a shared rare mob, {@code AddonWaypoints.Look.SHARED}, 2026-12-02): built as {@link #wideBeam},
+	 * thicker (see {@link #strongBeamHalfWidth}, still slim: at most 8 pixels at 1080 lines) and with a soft glow in its color around it, so it is
+	 * found first among the other markers from afar.
+	 */
+	public static void strongBeam(PoseStack.Pose pose, VertexConsumer consumer, float x, float y, float z, int rgb, float opacity, float height,
+		float pixelAngle) {
+		float length = (float) Math.sqrt(x * x + z * z);
+		float sideX = length < 1e-4f ? 1f : -z / length;
+		float sideZ = length < 1e-4f ? 0f : x / length;
+		float half = strongBeamHalfWidth(length, pixelAngle);
+		float core = half * SLIM_CORE_SHARE;
+		float edge = half - core;
+		float solidTop = y + height * SLIM_SOLID_SHARE;
+		// the glow first, wide and faint, fading to clear from the middle out; then the beam over it
+		float glow = half * STRONG_GLOW_WIDTH;
+		int glowColor = argb(rgb, STRONG_GLOW_OPACITY * opacity);
+		column(pose, consumer, x, z, sideX, sideZ, 0f, glow, y, solidTop, glowColor, glowColor);
+		column(pose, consumer, x, z, sideX, sideZ, 0f, glow, solidTop, y + height, glowColor, argb(rgb, 0f));
+		float alpha = CORE_OPACITY * opacity;
+		column(pose, consumer, x, z, sideX, sideZ, core, edge, y, solidTop, argb(rgb, alpha), argb(rgb, alpha));
+		column(pose, consumer, x, z, sideX, sideZ, core, edge, solidTop, y + height, argb(rgb, alpha), argb(rgb, 0f));
+	}
+
+	/**
+	 * @return how wide the beam of {@link #strongBeam} is this far away, its soft edges included (not its glow), in blocks to each side of its
+	 *         middle: about a third of a block across, kept between 3 and 8 pixels on the screen at 1080 lines
+	 */
+	public static float strongBeamHalfWidth(double distance, float pixelAngle) {
+		float pixel = (float) Math.max(0.0, distance) * pixelAngle;
+		return Math.clamp(STRONG_WIDTH_BLOCKS, STRONG_LEAST_PIXELS * pixel, STRONG_MOST_PIXELS * pixel) / 2f;
 	}
 
 	/** Two quads from the middle out to each side: bright in the middle and at the bottom, clear at the edges and the top. */
@@ -285,11 +404,8 @@ public final class WaypointLook {
 	 */
 	private static void face(PoseStack.Pose pose, VertexConsumer consumer, float ax, float ay, float az, float bx, float by, float bz, float cx, float cy,
 		float cz, float dx, float dy, float dz, int color) {
-		float nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
-		float ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
-		float nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
 		float pull = 1f - TOWARDS_CAMERA;
-		if (nx * ax + ny * ay + nz * az <= 0) {
+		if (facesCamera(ax, ay, az, bx, by, bz, cx, cy, cz)) {
 			pulled(pose, consumer, ax, ay, az, pull, color);
 			pulled(pose, consumer, bx, by, bz, pull, color);
 			pulled(pose, consumer, cx, cy, cz, pull, color);
@@ -300,6 +416,14 @@ public final class WaypointLook {
 			pulled(pose, consumer, bx, by, bz, pull, color);
 			pulled(pose, consumer, ax, ay, az, pull, color);
 		}
+	}
+
+	/** @return whether a quad whose corners come in the turn a, b, c (relative to the camera, at 0, 0, 0) faces the camera as wound */
+	static boolean facesCamera(float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz) {
+		float nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+		float ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+		float nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+		return nx * ax + ny * ay + nz * az <= 0;
 	}
 
 	private static void pulled(PoseStack.Pose pose, VertexConsumer consumer, float x, float y, float z, float pull, int color) {
@@ -330,16 +454,23 @@ public final class WaypointLook {
 			float cx = fromX + dx * t;
 			float cy = fromY + dy * t;
 			float cz = fromZ + dz * t;
-			vertex(pose, consumer, cx - lx - ux, cy - ly - uy, cz - lz - uz, color);
-			vertex(pose, consumer, cx + lx - ux, cy + ly - uy, cz + lz - uz, color);
-			vertex(pose, consumer, cx + lx + ux, cy + ly + uy, cz + lz + uz, color);
-			vertex(pose, consumer, cx - lx + ux, cy - ly + uy, cz - lz + uz, color);
+			// wound to face the camera, as every quad here: in the see-through pass (every waypoint since 2026-12-01) a dot wound the other way was dropped
+			face(pose, consumer, cx - lx - ux, cy - ly - uy, cz - lz - uz, cx + lx - ux, cy + ly - uy, cz + lz - uz, cx + lx + ux, cy + ly + uy, cz + lz + uz,
+				cx - lx + ux, cy - ly + uy, cz - lz + uz, color);
 		}
 	}
 
+	/**
+	 * A vertex position in the pose, reused: the game's addVertex(pose, x, y, z) makes a new vector for every vertex (twelve beams were about
+	 * 43 kB a frame). World quads are only built on the render thread.
+	 */
+	private static final Vector3f POSITION = new Vector3f();
+
 	private static void vertex(PoseStack.Pose pose, VertexConsumer consumer, float x, float y, float z, int argb) {
+		// placed the way the game's addVertex(pose, x, y, z) places it, into the reused vector
+		pose.pose().transformPosition(x, y, z, POSITION);
 		// the texture coordinate is for the see-through quads, which take a white texture; formats without one leave it out
-		consumer.addVertex(pose, x, y, z).setColor(argb).setUv(0.5f, 0.5f).setLight(FULL_LIGHT);
+		consumer.addVertex(POSITION.x, POSITION.y, POSITION.z).setColor(argb).setUv(0.5f, 0.5f).setLight(FULL_LIGHT);
 	}
 
 	private static int argb(int rgb, float opacity) {
@@ -355,8 +486,64 @@ public final class WaypointLook {
 
 	/** @return the label's width, in its GUI pixels, to center it on its place */
 	public static float labelWidth(Canvas canvas, String name, String distance) {
-		return LABEL_PAD + NUMBER + 5 + canvas.boldWidthScaled(name, TextScale.SMALL) + (distance.isEmpty() ? 0 : 4 + canvas.widthScaled(distance,
+		return labelWidth(canvas, 1, name, distance);
+	}
+
+	/** @return the width of a label with this number, in its GUI pixels; one without a number (0 or less) has no disc and is narrower */
+	public static float labelWidth(Canvas canvas, int number, String name, String distance) {
+		return labelTextX(number) + nameWidth(canvas, name, TextScale.SMALL) + (distance.isEmpty() ? 0 : boxedBetween(name) + canvas.widthScaled(distance,
 			TextScale.SMALL)) + LABEL_PAD + 2;
+	}
+
+	/**
+	 * @return the width of a label's name as {@link #nameText} draws it: the semibold face in Lumio's font; in the game's pixel font the regular
+	 *     one, which has no bold of its own (its bold, the glyph twice side by side, smears where the label is see-through, so it is drawn once there,
+	 *     and a name measured in bold but drawn once left a gap of a pixel per letter before the distance)
+	 */
+	private static float nameWidth(Canvas canvas, String name, float scale) {
+		return Draw.pixelFont() ? canvas.widthScaled(name, scale) : canvas.boldWidthScaled(name, scale);
+	}
+
+	/** Draws a label's name in the face {@link #nameWidth} measures. */
+	private static void nameText(Canvas canvas, String name, float x, float y, float scale, int color) {
+		if (Draw.pixelFont()) {
+			canvas.textAtScaled(name, x, y, scale, color);
+		} else {
+			canvas.textAtScaledBold(name, x, y, scale, color);
+		}
+	}
+
+	/** @return whether a dot stands between this name and a distance after it: a name without a dot of its own at its end */
+	static boolean separated(String name) {
+		return !name.isEmpty() && name.charAt(name.length() - 1) != SEPARATOR_CHAR;
+	}
+
+	/** @return the room from the end of a boxed label's name to its distance, in label pixels */
+	static float boxedBetween(String name) {
+		return separated(name) ? BOXED_SEPARATOR_ROOM : BOXED_GAP;
+	}
+
+	/** @return the room from the end of a plain label's name to its distance, in label pixels; none without a name */
+	static float plainBetween(String name) {
+		return name.isEmpty() ? 0f : separated(name) ? PLAIN_SEPARATOR_ROOM : PLAIN_GAP;
+	}
+
+	/** Draws the dot in the middle of the room after a name that ends at {@code nameEnd}, at the distance's size and in its color. */
+	private static void separator(Canvas canvas, float nameEnd, float room, float y, int color) {
+		canvas.textAtScaled(SEPARATOR, nameEnd + (room - canvas.widthScaled(SEPARATOR, TextScale.SMALL)) / 2f, y, TextScale.SMALL, color);
+	}
+
+	/**
+	 * @return how far a plain label's drop shadow lies below and right of its text, in label pixels: a soft three quarters of a pixel in Lumio's
+	 *     font, and exactly one font pixel in the pixel font, as the game's own shadow (a part of one would smear its letters)
+	 */
+	private static float drop(float scale) {
+		return Draw.pixelFont() ? Draw.pixelFontPixel(scale) : Draw.wholeScreenPixels(PLAIN_DROP);
+	}
+
+	/** @return where a label's name starts: after the number's disc, or near the left edge where it has no number */
+	private static float labelTextX(int number) {
+		return number > 0 ? LABEL_PAD + NUMBER + 5 : LABEL_PAD + 2;
 	}
 
 	/** @return the label's height, in its GUI pixels */
@@ -366,34 +553,51 @@ public final class WaypointLook {
 
 	/**
 	 * Draws a label pill with its top left at 0, 0: the point's number on a disc in its color, its name, and its distance ("6 m", or "done").
+	 * A number of 0 or less draws no disc: the name alone, for a point that has no number.
 	 * The caller places and scales it (see {@code WorldLabel.draw}).
 	 */
 	public static void label(Canvas canvas, int number, String name, String distance, int rgb, State state) {
-		float width = labelWidth(canvas, name, distance);
+		label(canvas, number, name, distance, rgb, state, 0);
+	}
+
+	/**
+	 * As {@link #label(Canvas, int, String, String, int, State)}, with the name in a color of its own (0xAARRGGBB; 0 for the usual white): a shared
+	 * rare mob's name in the mob's color.
+	 */
+	public static void label(Canvas canvas, int number, String name, String distance, int rgb, State state, int nameArgb) {
+		float width = labelWidth(canvas, number, name, distance);
 		boolean dim = state == State.LATER || state == State.DONE;
 		int color = 0xFF000000 | rgb;
 		canvas.roundedSmooth(0, 0, width, LABEL_HEIGHT, Radius.LG, dim ? 0x99101418 : 0xD9101418);
 		if (state == State.NEXT) {
 			canvas.ring(0, 0, Math.round(width), LABEL_HEIGHT, Radius.LG, 1, Draw.withOpacity(color, 0.85f));
 		}
-		float numberX = LABEL_PAD + NUMBER / 2f;
-		int disc = state == State.DONE ? Draw.mix(color, 0xFF30D158, 0.6f) : color;
-		canvas.discAt(numberX, LABEL_HEIGHT / 2f, NUMBER, dim ? Draw.withOpacity(disc, DIM) : disc);
-		String digits = String.valueOf(number);
-		float digitsWidth = canvas.boldWidthScaled(digits, TextScale.SMALL * 0.85f);
-		canvas.textAtScaledBold(digits, numberX - digitsWidth / 2f, LABEL_HEIGHT / 2f - 3f, TextScale.SMALL * 0.85f,
-			Draw.luminance(disc) > 0.6f ? 0xFF1C1C1E : 0xFFFFFFFF);
-		float textX = LABEL_PAD + NUMBER + 5;
-		canvas.textAtScaledBold(name, textX, LABEL_HEIGHT / 2f - 3.5f, TextScale.SMALL, dim ? 0x99FFFFFF : 0xFFFFFFFF);
+		if (number > 0) {
+			float numberX = LABEL_PAD + NUMBER / 2f;
+			int disc = state == State.DONE ? Draw.mix(color, 0xFF30D158, 0.6f) : color;
+			canvas.discAt(numberX, LABEL_HEIGHT / 2f, NUMBER, dim ? Draw.withOpacity(disc, DIM) : disc);
+			String digits = String.valueOf(number);
+			float digitsWidth = nameWidth(canvas, digits, TextScale.SMALL * 0.85f);
+			nameText(canvas, digits, numberX - digitsWidth / 2f, LABEL_HEIGHT / 2f - 3f, TextScale.SMALL * 0.85f,
+				Draw.luminance(disc) > 0.6f ? 0xFF1C1C1E : 0xFFFFFFFF);
+		}
+		float textX = labelTextX(number);
+		int nameColor = nameArgb != 0 ? nameArgb : 0xFFFFFFFF;
+		nameText(canvas, name, textX, LABEL_HEIGHT / 2f - 3.5f, TextScale.SMALL, dim ? Draw.withOpacity(nameColor, 0.6f) : nameColor);
 		if (!distance.isEmpty()) {
-			canvas.textAtScaled(distance, textX + canvas.boldWidthScaled(name, TextScale.SMALL) + 4, LABEL_HEIGHT / 2f - 3.5f, TextScale.SMALL,
-				dim ? 0x66FFFFFF : 0xB3FFFFFF);
+			int distanceColor = dim ? 0x66FFFFFF : 0xB3FFFFFF;
+			float nameEnd = textX + nameWidth(canvas, name, TextScale.SMALL);
+			if (separated(name)) {
+				separator(canvas, nameEnd, BOXED_SEPARATOR_ROOM, LABEL_HEIGHT / 2f - 3.5f, distanceColor);
+			}
+			canvas.textAtScaled(distance, nameEnd + boxedBetween(name), LABEL_HEIGHT / 2f - 3.5f, TextScale.SMALL, distanceColor);
 		}
 	}
 
 	/** @return the width of a plain label, the name and the distance after it, in its GUI pixels */
 	public static float plainLabelWidth(Canvas canvas, String name, String distance) {
-		return canvas.boldWidthScaled(name, TextScale.BODY) + (distance.isEmpty() ? 0 : PLAIN_GAP + canvas.widthScaled(distance, TextScale.SMALL)) + 2 * PLAIN_PAD;
+		return nameWidth(canvas, name, TextScale.BODY) + (distance.isEmpty() ? 0 : plainBetween(name) + canvas.widthScaled(distance, TextScale.SMALL))
+			+ 2 * PLAIN_PAD;
 	}
 
 	/** @return a plain label's height, in its GUI pixels */
@@ -402,8 +606,60 @@ public final class WaypointLook {
 	}
 
 	/**
-	 * Draws a plain label with its top left at 0, 0: the name in white with a soft shadow, floating without a box, and the distance after it,
-	 * smaller. Later points of a route are a little softer.
+	 * @return how far a plain label's drawn text stands in from its left and right edges, in its GUI pixels: what {@code LabelRoom} compares is
+	 *     the text itself, not the room it is laid out in
+	 */
+	public static float plainTextInset() {
+		return PLAIN_PAD;
+	}
+
+	/** @return where a plain label's drawn text starts below its top, in its GUI pixels */
+	public static float plainTextTop() {
+		return PLAIN_HEIGHT / 2f - 4f;
+	}
+
+	/** @return where a plain label's drawn text ends below its top, in its GUI pixels: the glyphs with their drop shadow */
+	public static float plainTextBottom() {
+		return plainTextTop() + GLYPH_PIXELS + PLAIN_DROP;
+	}
+
+	/**
+	 * Puts the rectangle a label really draws into {@code out} (left, top, right, bottom), in its GUI pixels from its top left: a label with a
+	 * background its whole box; a plain one its text; an icon label its tile and its text.
+	 *
+	 * @param width the label's width, as its {@code ...Width} gives it
+	 * @param kind  {@link #INK_BOXED}, {@link #INK_PLAIN} or {@link #INK_ICON}
+	 * @param text  whether it has a name or a distance (an icon label may have neither)
+	 */
+	public static void drawnBox(int kind, float width, float iconSize, boolean text, float[] out) {
+		switch (kind) {
+			case INK_BOXED -> {
+				out[0] = 0f;
+				out[1] = 0f;
+				out[2] = width;
+				out[3] = LABEL_HEIGHT;
+			}
+			case INK_ICON -> {
+				int tile = iconTile(iconSize);
+				int height = iconLabelHeight(iconSize);
+				float textTop = (height - PLAIN_HEIGHT) / 2f;
+				out[0] = 0f;
+				out[1] = text ? Math.min((height - tile) / 2f, textTop + plainTextTop()) : (height - tile) / 2f;
+				out[2] = text ? width - PLAIN_PAD : tile;
+				out[3] = text ? Math.max((height + tile) / 2f, textTop + plainTextBottom()) : (height + tile) / 2f;
+			}
+			default -> {
+				out[0] = PLAIN_PAD;
+				out[1] = plainTextTop();
+				out[2] = width - PLAIN_PAD;
+				out[3] = plainTextBottom();
+			}
+		}
+	}
+
+	/**
+	 * Draws a plain label with its top left at 0, 0: the name in white with a crisp drop shadow, floating without a box, and the distance after it,
+	 * smaller. Later points of a route are a little softer. No soft glow behind it since 2026-12-02: far away it smeared larger than the text.
 	 */
 	public static void plainLabel(Canvas canvas, String name, String distance, State state) {
 		plainLabel(canvas, name, distance, state, true);
@@ -411,27 +667,40 @@ public final class WaypointLook {
 
 	/** Draws a plain label as {@link #plainLabel(Canvas, String, String, State)}, with or without its shadow. */
 	public static void plainLabel(Canvas canvas, String name, String distance, State state, boolean shadow) {
-		float width = plainLabelWidth(canvas, name, distance);
-		if (shadow) {
-			canvas.softLight(width / 2f, PLAIN_HEIGHT / 2f, width / 2f + PLAIN_SHADOW_SPREAD, PLAIN_HEIGHT / 2f + PLAIN_SHADOW_SPREAD, PLAIN_SHADOW);
-		}
-		plainText(canvas, 0f, 0f, name, distance, state, shadow);
+		plainLabel(canvas, name, distance, state, shadow, 0);
+	}
+
+	/** As {@link #plainLabel(Canvas, String, String, State, boolean)}, with the name in a color of its own (0xAARRGGBB; 0 for the usual white). */
+	public static void plainLabel(Canvas canvas, String name, String distance, State state, boolean shadow, int nameArgb) {
+		plainText(canvas, 0f, 0f, name, distance, state, shadow, nameArgb);
 	}
 
 	/** The name and the distance of a plain label, in a label's box with its top left at {@code x}, {@code top}. */
-	private static void plainText(Canvas canvas, float x, float top, String name, String distance, State state, boolean shadow) {
+	private static void plainText(Canvas canvas, float x, float top, String name, String distance, State state, boolean shadow, int nameArgb) {
 		boolean soft = state == State.LATER || state == State.DONE;
 		float textY = top + PLAIN_HEIGHT / 2f - 4f;
 		if (shadow) {
-			canvas.textAtScaledBold(name, x + PLAIN_PAD + PLAIN_DROP, textY + PLAIN_DROP, TextScale.BODY, PLAIN_DROP_COLOR);
+			float drop = drop(TextScale.BODY);
+			nameText(canvas, name, x + PLAIN_PAD + drop, textY + drop, TextScale.BODY, PLAIN_DROP_COLOR);
 		}
-		canvas.textAtScaledBold(name, x + PLAIN_PAD, textY, TextScale.BODY, soft ? 0xC8FFFFFF : 0xFFFFFFFF);
+		int nameColor = nameArgb != 0 ? nameArgb : 0xFFFFFFFF;
+		nameText(canvas, name, x + PLAIN_PAD, textY, TextScale.BODY, soft ? Draw.withOpacity(nameColor, 0.78f) : nameColor);
 		if (!distance.isEmpty()) {
-			float distanceX = x + PLAIN_PAD + canvas.boldWidthScaled(name, TextScale.BODY) + (name.isEmpty() ? 0 : PLAIN_GAP);
+			float nameEnd = x + PLAIN_PAD + nameWidth(canvas, name, TextScale.BODY);
+			float distanceX = nameEnd + plainBetween(name);
+			boolean dot = separated(name);
 			if (shadow) {
-				canvas.textAtScaled(distance, distanceX + PLAIN_DROP, textY + 1f + PLAIN_DROP, TextScale.SMALL, PLAIN_DROP_COLOR);
+				float drop = drop(TextScale.SMALL);
+				if (dot) {
+					separator(canvas, nameEnd + drop, PLAIN_SEPARATOR_ROOM, textY + 1f + drop, PLAIN_DROP_COLOR);
+				}
+				canvas.textAtScaled(distance, distanceX + drop, textY + 1f + drop, TextScale.SMALL, PLAIN_DROP_COLOR);
 			}
-			canvas.textAtScaled(distance, distanceX, textY + 1f, TextScale.SMALL, soft ? 0x99FFFFFF : 0xCCFFFFFF);
+			int distanceColor = soft ? 0x99FFFFFF : 0xCCFFFFFF;
+			if (dot) {
+				separator(canvas, nameEnd, PLAIN_SEPARATOR_ROOM, textY + 1f, distanceColor);
+			}
+			canvas.textAtScaled(distance, distanceX, textY + 1f, TextScale.SMALL, distanceColor);
 		}
 	}
 
@@ -462,15 +731,11 @@ public final class WaypointLook {
 		int height = iconLabelHeight(iconSize);
 		boolean soft = state == State.LATER || state == State.DONE;
 		int color = 0xFF000000 | rgb;
-		if (shadow) {
-			float width = iconLabelWidth(canvas, name, distance, iconSize);
-			canvas.softLight(width / 2f, height / 2f, width / 2f + PLAIN_SHADOW_SPREAD, height / 2f + PLAIN_SHADOW_SPREAD, PLAIN_SHADOW);
-		}
 		canvas.roundedSmooth(0, (height - tile) / 2f, tile, tile, Radius.SM, soft ? Draw.withOpacity(color, DIM) : color);
 		int inset = Math.max(1, Math.round(tile * ICON_INSET));
 		canvas.icon(icon, inset, (height - tile) / 2 + inset, tile - 2 * inset, Draw.luminance(color) > 0.6f ? 0xFF1C1C1E : 0xFFFFFFFF);
 		if (!name.isEmpty() || !distance.isEmpty()) {
-			plainText(canvas, tile, (height - PLAIN_HEIGHT) / 2f, name, distance, state, shadow);
+			plainText(canvas, tile, (height - PLAIN_HEIGHT) / 2f, name, distance, state, shadow, 0);
 		}
 	}
 

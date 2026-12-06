@@ -89,6 +89,20 @@ public final class HudStyle {
 		return theme();
 	}
 
+	/** Whether the panel being drawn is Plain (text only over the game): its surfaces, slot fills and lines are left out while it draws. */
+	private static boolean panelPlain;
+
+	/** Draws what follows as a Plain panel, or not; set back to false when the panel is done. */
+	public static void setPanelPlain(boolean plain) {
+		panelPlain = plain;
+		dev.tim1337.lumio.api.experimental.draw.Draw.setPlain(plain);
+	}
+
+	/** @return whether a Plain panel is being drawn now */
+	public static boolean plain() {
+		return panelPlain;
+	}
+
 	/** @return whether HUD panels drawn now have the depth effect: the element's own choice, otherwise the menu's switch */
 	public static boolean depth() {
 		if (panelDepth != null) {
@@ -121,7 +135,7 @@ public final class HudStyle {
 	}
 
 	public static Palette palette() {
-		return theme().palette();
+		return panelPlain ? PlainColors.palette() : theme().palette();
 	}
 
 	public static int text() {
@@ -134,6 +148,9 @@ public final class HudStyle {
 
 	/** @return the color of a thin line between a panel's parts, at an opacity, visible on every theme */
 	public static int line(float opacity) {
+		if (panelPlain) {
+			return 0;
+		}
 		return Ui.withOpacity(text(), theme().lineOpacity(opacity));
 	}
 
@@ -144,7 +161,7 @@ public final class HudStyle {
 
 	/** @return a faint fill for elements on a panel, such as slots */
 	public static int slot() {
-		return palette().slot();
+		return panelPlain ? 0 : palette().slot();
 	}
 
 	/** Draws a panel surface in the current theme, with its glow: within a panel the one that panel has set. */
@@ -160,6 +177,9 @@ public final class HudStyle {
 
 	/** Same for a panel acting as a button: its glow has its own amount and kind. */
 	public static void panel(Ui ui, int x, int y, int width, int height, float radius, float opacity, UiGlow.Target target, float glow) {
+		if (panelPlain) {
+			return; // Plain: no surface at all
+		}
 		MacTheme theme = theme();
 		// the depth effect (shadow, lit and bent edge, gloss) is a choice for HUD elements; other panels keep it
 		boolean depth = target != UiGlow.Target.HUD || depth();
@@ -185,6 +205,28 @@ public final class HudStyle {
 	/** @return whether the current drawing is on a light panel, where server colors (designed for dark backgrounds) are too pale to read */
 	public static boolean light() {
 		return theme() == MacTheme.LIGHT;
+	}
+
+	/**
+	 * How bright it is behind the text of a window, on a card: measured in pictures of 2026-12-04 over a scene by day. The glass shows the blurred world and the
+	 * Colored theme its fields, so there it is the usual brightness, not the most.
+	 */
+	private static final double BEHIND_DARK = 0.025;
+	private static final double BEHIND_GLASS = 0.07;
+	private static final double BEHIND_COLORED = 0.085;
+	private static final double BEHIND_LIGHT = 0.86;
+
+	/** @return the typical relative luminance behind the text of what is drawn now */
+	public static double behindText() {
+		if (panelPlain) {
+			return BEHIND_DARK;
+		}
+		return switch (theme()) {
+			case DARK -> BEHIND_DARK;
+			case GLASS -> BEHIND_GLASS;
+			case COLORED -> BEHIND_COLORED;
+			case LIGHT -> BEHIND_LIGHT;
+		};
 	}
 
 	/** Maximum relative luminance that still reads on a light panel: a 4.5:1 contrast against its near-white fill. */

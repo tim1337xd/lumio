@@ -49,6 +49,18 @@ final class InfoBarSigns {
 	 * @param top the frame rate at the top of the line
 	 */
 	static void fpsLine(Ui ui, InfoBarValues values, float x, float middle, float top, int color) {
+		if (!HudStyle.plain()) {
+			fpsPath(ui, values, x, middle, top, color, LINE_THICKNESS);
+			return;
+		}
+		// on a Plain bar all the dark edge first and then all the line: an edge per piece cut into the piece before it, so the line looked dashed
+		ui.withoutEdges(() -> {
+			fpsPath(ui, values, x, middle, top, Ui.plainEdge(color), LINE_THICKNESS + 2f * Ui.PLAIN_EDGE);
+			fpsPath(ui, values, x, middle, top, color, LINE_THICKNESS);
+		});
+	}
+
+	private static void fpsPath(Ui ui, InfoBarValues values, float x, float middle, float top, int color, float thickness) {
 		int count = values.historyCount;
 		float step = LINE_WIDTH / (InfoBarValues.HISTORY - 1);
 		float shift = values.sinceHistoryStep() / InfoBarValues.HISTORY_STEP_SECONDS * step;
@@ -61,10 +73,10 @@ final class InfoBarSigns {
 			if (px < x) {
 				// cut where the line leaves its box on the left
 				float t = (prevX - x) / Math.max(0.001f, prevX - px);
-				segment(ui, prevX, prevY, x, prevY + (py - prevY) * t, color);
+				segment(ui, prevX, prevY, x, prevY + (py - prevY) * t, color, thickness);
 				break;
 			}
-			segment(ui, prevX, prevY, px, py, color);
+			segment(ui, prevX, prevY, px, py, color, thickness);
 			prevX = px;
 			prevY = py;
 		}
@@ -75,7 +87,7 @@ final class InfoBarSigns {
 	}
 
 	/** Draws a straight piece of a line, as a thin rotated capsule so it stays smooth at any angle. */
-	private static void segment(Ui ui, float x0, float y0, float x1, float y1, int color) {
+	private static void segment(Ui ui, float x0, float y0, float x1, float y1, int color, float thickness) {
 		float length = (float) Math.hypot(x1 - x0, y1 - y0);
 		if (length < 0.05f) {
 			return;
@@ -84,7 +96,7 @@ final class InfoBarSigns {
 		pose.pushMatrix();
 		pose.translate(x0, y0);
 		pose.rotate((float) Math.atan2(y1 - y0, x1 - x0));
-		ui.roundedSmooth(-LINE_THICKNESS / 2f, -LINE_THICKNESS / 2f, length + LINE_THICKNESS, LINE_THICKNESS, LINE_THICKNESS / 2f, color);
+		ui.roundedSmooth(-thickness / 2f, -thickness / 2f, length + thickness, thickness, thickness / 2f, color);
 		pose.popMatrix();
 	}
 

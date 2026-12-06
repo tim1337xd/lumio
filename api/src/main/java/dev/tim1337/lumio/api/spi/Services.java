@@ -22,6 +22,9 @@ public interface Services {
 	/** @return the settings rows of {@link dev.tim1337.lumio.api.experimental.ui.SettingRows} */
 	dev.tim1337.lumio.api.experimental.ui.SettingRows.Provider rows();
 
+	/** @return a quiet row that opens the window "Reset numbers" ({@link dev.tim1337.lumio.api.experimental.ui.ResetNumbers#link}) */
+	dev.tim1337.lumio.api.setting.AddonSetting<Void> resetNumbersLink(String text);
+
 	/** @return drawing in the world */
 	WorldDraw.Provider world();
 
@@ -30,6 +33,15 @@ public interface Services {
 
 	/** @return the width of text at a scale, as a canvas draws it */
 	float measureScaled(String text, float scale);
+
+	/** @return the innermost box drawing is cut off at now, or null without one */
+	default net.minecraft.client.gui.navigation.ScreenRectangle scissor(GuiGraphicsExtractor graphics) {
+		return null;
+	}
+
+	/** After a drawing that failed in the middle: what is drawn next has no panel's own look and no font of its own any more. */
+	default void leaveLook() {
+	}
 
 	boolean animations();
 
@@ -66,6 +78,10 @@ public interface Services {
 	void click();
 
 	boolean hudEditorOpen();
+
+	/** Opens the HUD editor, over the menu where it was opened from. */
+	default void openHudEditor() {
+	}
 
 	/** Draws something over the HUD editor's own marks this frame (see {@link dev.tim1337.lumio.api.experimental.hud.HudEditor#drawOnTop}). */
 	void hudDrawOnTop(java.util.function.Consumer<dev.tim1337.lumio.api.draw.Canvas> drawing);

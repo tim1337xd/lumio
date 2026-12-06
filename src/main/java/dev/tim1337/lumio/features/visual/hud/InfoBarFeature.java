@@ -11,6 +11,7 @@ import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.SettingsView;
 import dev.tim1337.lumio.config.setting.ActionRowSetting;
 import dev.tim1337.lumio.hud.PanelLook;
+import dev.tim1337.lumio.ui.PanelStyle;
 import dev.tim1337.lumio.ui.MacScreen;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
 import dev.tim1337.lumio.config.setting.DerivedEnumSetting;
@@ -150,11 +151,19 @@ public class InfoBarFeature extends Feature implements EditableHud {
 	private final FloatSetting tpsOrange = add(new FloatSetting("tps_orange", Component.literal("Orange below"), 18f, 1f, 20f, 1)).atMost(this::tpsYellowValue);
 	private final EnumSetting<SongWhen> songWhen = add(new EnumSetting<>("song_when", Component.literal("Show the song"), SongWhen.ALWAYS, SongWhen::displayName,
 		EnumSetting.Style.DROPDOWN));
-	/** The song segment's width with the lyrics in it: the exact width, and its presets; scaled with the bar. */
-	private final FloatSetting songWidth = add(new FloatSetting(SONG_WIDTH_KEY, Component.literal("Exact song width"), SongSize.MEDIUM.width, SONG_WIDTH_LEAST,
+	/**
+	 * The song segment's width with the lyrics in it, scaled with the bar. It is chosen as one of three sizes; one dragged with Shift in the HUD editor,
+	 * or set before there were only the sizes, stays until one is picked.
+	 */
+	private final FloatSetting songWidth = add(new FloatSetting(SONG_WIDTH_KEY, Component.literal("Song width"), SongSize.MEDIUM.width, SONG_WIDTH_LEAST,
 		SONG_WIDTH_MOST, 0));
 	private final DerivedEnumSetting<SongSize> songSize = add(new DerivedEnumSetting<>("song_size", Component.literal("Song width"), SongSize.MEDIUM,
-		SongSize::displayName, EnumSetting.Style.SEGMENTED, () -> SongSize.nearest(songWidth.get()), size -> songWidth.set(size.width)));
+		SongSize::displayName, EnumSetting.Style.SEGMENTED, () -> SongSize.nearest(songWidth.get()), size -> songWidth.set(size.width)) {
+		@Override
+		public boolean onlyNearest() {
+			return songWidth.get() != get().width;
+		}
+	});
 	private final BooleanSetting coordsY = add(new BooleanSetting("coords_y", Component.literal("Height"), true));
 	private final BooleanSetting facing = add(new BooleanSetting("facing", Component.literal("Facing direction"), true));
 
@@ -169,7 +178,7 @@ public class InfoBarFeature extends Feature implements EditableHud {
 		segment(InfoBarSegment.PING, pingBars, pingNumber, pingYellow, pingRed),
 		segment(InfoBarSegment.TPS, tpsYellow, tpsOrange),
 		segment(InfoBarSegment.AREA),
-		segment(InfoBarSegment.SONG, songWhen, songSize, songWidth),
+		segment(InfoBarSegment.SONG, songWhen, songSize),
 		segment(InfoBarSegment.COORDS, coordsY, facing),
 		segment(InfoBarSegment.MEMORY),
 		segment(InfoBarSegment.CPS))).defaultLayout(List.of("clock", "fps", "ping", "tps", "area", "song")), "Segments",
@@ -182,7 +191,9 @@ public class InfoBarFeature extends Feature implements EditableHud {
 		EnumSetting.Style.SEGMENTED), "Panel");
 	private final PanelLook look = new PanelLook(lookMode);
 	private final FloatSetting scale = add(new FloatSetting("scale", Component.literal("Size"), 1f, PanelSizes.LEAST, PanelSizes.MOST, 2).percent(), "Panel");
-	private final BooleanSetting background = add(new BooleanSetting("background", Component.literal("Background"), true), "Panel");
+	/** The bar's style: as set for all panels, or glass or Plain for the bar; it replaced the Background switch (PlainMigration). */
+	private final EnumSetting<PanelStyle.Own> panelStyle = add(new EnumSetting<>("panel_style", Component.literal("Style"), PanelStyle.Own.FOLLOW,
+		PanelStyle.Own::displayName, EnumSetting.Style.SEGMENTED), "Panel");
 	private final BooleanSetting glow = add(new BooleanSetting("glow", Component.literal("Glow"), true), "Panel");
 	private final BooleanSetting glowSoft = add(new BooleanSetting("glow_soft", Component.literal("Soft glow"), false), "Panel");
 	private final EnumSetting<PanelLook.Glow> glowRow = add(PanelLook.glowRow("glow_row", glow, glowSoft), "Panel");
@@ -205,6 +216,7 @@ public class InfoBarFeature extends Feature implements EditableHud {
 		super("info_bar", "Info bar", "Time, FPS, ping, place and song at the top.", true);
 		// an add-on may ask for one ping measurement while the bar does not show the ping
 		dev.tim1337.lumio.api.experimental.util.ServerPing.asker(InfoBarValues::askOnce);
+		dev.tim1337.lumio.api.experimental.util.ShownFps.from(FpsReading::now);
 		iconRgb(SystemColors.TEAL_RGB);
 		iconName("gauge");
 		summary("Time, FPS, ping and more at the top");
@@ -215,15 +227,15 @@ public class InfoBarFeature extends Feature implements EditableHud {
 			// shown in the rows of the segment list, not as rows of the page
 			own.visibleWhen(() -> false);
 		}
-		background.visibleWhen(() -> style.get() != Style.MINIMAL);
-		glowRow.visibleWhen(() -> style.get() != Style.MINIMAL && background.get());
-		panelDepth.visibleWhen(() -> style.get() != Style.MINIMAL && background.get());
+		panelStyle.visibleWhen(() -> style.get() != Style.MINIMAL);
+		glowRow.visibleWhen(() -> style.get() != Style.MINIMAL && background());
+		panelDepth.visibleWhen(() -> style.get() != Style.MINIMAL && background());
 		songSize.visibleWhen(this::songWidthUsed);
-		songWidth.visibleWhen(this::songWidthUsed);
+		songWidth.visibleWhen(() -> false);
 		glow.visibleWhen(() -> false);
 		glowSoft.visibleWhen(() -> false);
 		look.follow(scale, () -> ModFeatures.MENU.hudSize());
-		look.follow(background, () -> ModFeatures.MENU.hudBackground());
+		look.follow(panelStyle, () -> PanelStyle.Own.FOLLOW);
 		look.follow(glow, () -> ModFeatures.MENU.hudGlow());
 		look.follow(glowSoft, () -> ModFeatures.MENU.hudGlowSoft(), () -> ModFeatures.MENU.hudGlow());
 		look.follow(panelTheme, () -> PanelTheme.HUD);
@@ -237,7 +249,7 @@ public class InfoBarFeature extends Feature implements EditableHud {
 	/** The bar's look in one sheet, as on the panels. */
 	private SettingsView lookView() {
 		if (lookView == null) {
-			lookView = look.sheet(id(), List.of(new SettingsView.Group("Theme", List.of(panelTheme, background)),
+			lookView = look.sheet(id(), List.of(new SettingsView.Group("Theme", List.of(panelStyle, panelTheme)),
 				new SettingsView.Group("Glow and depth", List.of(glowRow, panelDepth)),
 				new SettingsView.Group("Size", List.of(scale))));
 		}
@@ -251,7 +263,7 @@ public class InfoBarFeature extends Feature implements EditableHud {
 			return super.shownSettings();
 		}
 		List<Setting<?>> rows = new ArrayList<>(super.shownSettings());
-		rows.removeAll(List.of(lookMode, panelTheme, background, glowRow, glow, glowSoft, panelDepth, scale));
+		rows.removeAll(List.of(lookMode, panelStyle, panelTheme, glowRow, glow, glowSoft, panelDepth, scale));
 		rows.add(settingOf("look_row"));
 		return rows;
 	}
@@ -268,18 +280,17 @@ public class InfoBarFeature extends Feature implements EditableHud {
 	}
 
 	@Override
-	public String sectionOf(Setting<?> setting) {
-		return setting == lookRow ? PanelLook.ROW_GROUP : super.sectionOf(setting);
-	}
-
-	@Override
 	public Feature viewOf(Setting<?> setting) {
-		return List.of(lookMode, panelTheme, background, glowRow, panelDepth, scale).contains(setting) ? lookView() : super.viewOf(setting);
+		return List.of(lookMode, panelStyle, panelTheme, glowRow, panelDepth, scale).contains(setting) ? lookView() : super.viewOf(setting);
 	}
 
 	@Override
 	public void load(JsonObject json) {
 		PanelLook.loading(() -> super.load(json));
+		if (dev.tim1337.lumio.hud.PlainMigration.becomesPlain(json, dev.tim1337.lumio.hud.PlainMigration.PANEL_BACKGROUND, panelStyle.key())) {
+			// the Background switch was off: the bar keeps its look as Plain, once
+			PanelLook.loading(() -> panelStyle.setQuietly(PanelStyle.Own.PLAIN));
+		}
 		if (!json.has(lookMode.key())) {
 			look.markUndecided();
 			if (json.has(glow.key()) && !json.has(glowSoft.key())) {
@@ -425,8 +436,19 @@ public class InfoBarFeature extends Feature implements EditableHud {
 		return facing.get();
 	}
 
+	/** @return whether the bar has its glass: always but in the Plain style */
 	boolean background() {
-		return background.get();
+		return !plain();
+	}
+
+	/** @return whether the bar is drawn in the Plain style, by its own choice or by the style of all panels */
+	boolean plain() {
+		return panelStyle.get().resolve(ModFeatures.MENU == null ? PanelStyle.GLASS : ModFeatures.MENU.hudPanelStyle()) == PanelStyle.PLAIN;
+	}
+
+	@Override
+	public boolean ownPlain() {
+		return panelStyle.get() == PanelStyle.Own.PLAIN;
 	}
 
 	boolean glow() {
@@ -471,7 +493,7 @@ public class InfoBarFeature extends Feature implements EditableHud {
 		boolean menuOpen = !previewing && client.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>;
 		dev.tim1337.lumio.hud.HudInMenus.Look menuLook = dev.tim1337.lumio.hud.HudInMenus.look(ModFeatures.MENU.hudInMenus(), dev.tim1337.lumio.hud.HudInMenus.Own.FOLLOW, menuOpen, false);
 		// under the menu's window or an overlay on it (the storage overlay is large) the bar steps back, as a panel does, and returns afterwards
-		float menuCovered = menuOpen ? dev.tim1337.lumio.hud.HudPanelFeature.coveredByMenu(client, hudBounds()) : 0f;
+		float menuCovered = menuOpen ? dev.tim1337.lumio.hud.HudMenuCover.coveredByMenu(client, hudBounds()) : 0f;
 		float menuOpacity = dev.tim1337.lumio.hud.HudInMenus.opacity(menuLook, ModFeatures.MENU.hudMenuDim(), menuCovered);
 		if (dev.tim1337.lumio.hud.HudPanelFeature.menuWatch && menuOpen) {
 			(menuOpacity <= 0f ? dev.tim1337.lumio.hud.HudPanelFeature.MENU_HIDDEN : menuCovered > 0f ? dev.tim1337.lumio.hud.HudPanelFeature.MENU_FADED
@@ -484,10 +506,11 @@ public class InfoBarFeature extends Feature implements EditableHud {
 		// own stratum, like every panel: the game only checks for overlaps within a stratum
 		graphics.nextStratum();
 		// its own theme while it is drawn
-		HudStyle.setPanelTheme(panelTheme.get().theme());
+		HudStyle.setPanelTheme(panelTheme.get().theme() != null || ModFeatures.MENU == null ? panelTheme.get().theme() : ModFeatures.MENU.hudThemeFor(plain()));
 		HudStyle.setPanelSurface(glow.get(), 0f);
 		HudStyle.setPanelDepth(panelDepth.get().depth());
 		HudStyle.setPanelGlow(glowSoft.get() ? PanelLook.SOFT_GLOW : 1f);
+		HudStyle.setPanelPlain(plain() && style.get() != Style.MINIMAL);
 		try {
 			values.update(client, previewing && client.level == null, true);
 			// over a menu of the game the bar makes way for its title, up off the screen
@@ -496,22 +519,35 @@ public class InfoBarFeature extends Feature implements EditableHud {
 			// under the open chat the bar is dimmed, as a panel is
 			Ui.setAlpha(alphaBefore * menuOpacity * underChat.step(!previewing && dev.tim1337.lumio.hud.HudUnderChat.under(hudBounds(), ModFeatures.CHAT == null ? null : ModFeatures.CHAT.openPanel()),
 				ModFeatures.MENU.animations(), System.nanoTime()));
-			renderer.render(graphics, graphics.guiWidth() / 2f + xOffset.get(), top.get() - rise, !previewing);
+			boolean plainNow = HudStyle.plain() && !previewing;
+			if (plainNow) {
+				// the scene behind the bar is measured as behind a panel, for the outline of its text; the bar keeps its own look, never a band
+				dev.tim1337.lumio.render.PlainVeil.begin(graphics, this, dev.tim1337.lumio.render.PlainVeil.strength(this, hudBounds(), dev.tim1337.lumio.ui.PanelStyle.Backing.OFF), Ui.alpha());
+			}
+			try {
+				renderer.render(graphics, graphics.guiWidth() / 2f + xOffset.get(), top.get() - rise, !previewing);
+			} finally {
+				if (plainNow) {
+					dev.tim1337.lumio.render.PlainVeil.end();
+				}
+			}
 		} finally {
 			Ui.setAlpha(alphaBefore);
 			HudStyle.setPanelTheme(null);
 			HudStyle.setPanelSurface(null, 0f);
 			HudStyle.setPanelDepth(null);
 			HudStyle.setPanelGlow(1f);
+			HudStyle.setPanelPlain(false);
 		}
 	}
 
 	/** Draws the bar centered in the preview above the segment list, at its size in game. */
 	private void drawSettingsPreview(Ui ui, int x, int y, int width, int height) {
 		Minecraft client = Minecraft.getInstance();
-		HudStyle.setPanelTheme(panelTheme.get().theme());
+		HudStyle.setPanelTheme(panelTheme.get().theme() != null || ModFeatures.MENU == null ? panelTheme.get().theme() : ModFeatures.MENU.hudThemeFor(plain()));
 		HudStyle.setPanelSurface(glow.get(), 0f);
 		HudStyle.setPanelDepth(panelDepth.get().depth());
+		HudStyle.setPanelPlain(plain() && style.get() != Style.MINIMAL);
 		previewing = true;
 		try {
 			// the preview never measures the ping: it shows the last value the bar in the game measured
@@ -522,6 +558,7 @@ public class InfoBarFeature extends Feature implements EditableHud {
 			HudStyle.setPanelTheme(null);
 			HudStyle.setPanelSurface(null, 0f);
 			HudStyle.setPanelDepth(null);
+			HudStyle.setPanelPlain(false);
 		}
 	}
 
@@ -607,29 +644,19 @@ public class InfoBarFeature extends Feature implements EditableHud {
 	}
 
 	@Override
-	public float hudAutoFit() {
-		return renderer.autoFit();
-	}
-
-	/** Takes the size the bar is shrunk to now as its own. */
-	@Override
-	public boolean hudApplyFit() {
-		if (renderer.autoFit() >= dev.tim1337.lumio.hud.HudFit.KEPT) {
-			return false;
-		}
-		scale.set(Mth.clamp(scale.get() * renderer.autoFit(), scale.min(), scale.max()));
-		return true;
-	}
-
-	@Override
 	public void hudSetScale(float value) {
 		scale.set(Mth.clamp(value, scale.min(), scale.max()));
 	}
 
 	@Override
-	public void hudReset() {
+	public void hudResetPosition() {
 		xOffset.reset();
 		top.reset();
+	}
+
+	@Override
+	public void hudReset() {
+		hudResetPosition();
 		scale.reset();
 	}
 }

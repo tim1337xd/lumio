@@ -1,9 +1,10 @@
 package dev.tim1337.lumio.features.misc.keybinds;
 
-import dev.tim1337.lumio.Lumio;
+import dev.tim1337.lumio.api.experimental.util.Logs;
 import dev.tim1337.lumio.api.experimental.util.ModFiles;
 import dev.tim1337.lumio.api.experimental.util.Threads;
 import dev.tim1337.lumio.mixin.accessor.KeyMappingAccessor;
+import dev.tim1337.lumio.util.DataFiles;
 import dev.tim1337.lumio.util.HeldButtons;
 
 import com.google.gson.Gson;
@@ -17,7 +18,6 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -71,10 +71,11 @@ public final class KeyCombos {
 		return own.isEmpty() ? KeyCombo.NONE : KeyCombo.of(own);
 	}
 
-	/** @return a mapping's combination as shown: "Tab + R", or the key's own name */
+	/** @return a mapping's combination as shown: "Tab + R", "Mouse 4", or the key's own name */
 	public static String shown(KeyMapping mapping) {
 		KeyCombo combo = of(mapping);
-		return combo.size() > 1 || KeyCombo.wheel(combo.trigger()) ? combo.shown(KeyCombos::keyName)
+		// a mouse button by Lumio's name of it ("Mouse 4", "Middle click"), not the game's ("Button 4")
+		return combo.size() > 1 || KeyCombo.wheel(combo.trigger()) || KeyCombo.mouseButton(combo.trigger()) != 0 ? combo.shown(KeyCombos::keyName)
 			: mapping.isUnbound() ? "" : mapping.getTranslatedKeyMessage().getString();
 	}
 
@@ -86,7 +87,10 @@ public final class KeyCombos {
 			case KeyCombo.CONTROL -> "Ctrl";
 			case KeyCombo.SHIFT -> "Shift";
 			case KeyCombo.ALT -> "Alt";
-			default -> InputConstants.getKey(name).getDisplayName().getString();
+			default -> {
+				String mouse = KeyCombo.mouseName(name);
+				yield mouse != null ? mouse : InputConstants.getKey(name).getDisplayName().getString();
+			}
 		};
 	}
 
@@ -256,16 +260,17 @@ public final class KeyCombos {
 
 	// ------------------------------------------------------------------------------------------------ the file
 
-	/** Reads the file once while the game starts (it is small); a broken one is left as it is and nothing is combined. */
+	/** Reads the file once while the game starts (it is small); a broken one is kept beside itself and nothing is combined. */
 	public static void load() {
-		Path file = ModFiles.file(FILE);
-		try {
-			if (Files.isRegularFile(file)) {
-				read(JsonParser.parseString(Files.readString(file)).getAsJsonObject());
-			}
-		} catch (IOException | RuntimeException e) {
-			Lumio.LOGGER.warn("Could not read the key combinations", e);
-		}
+		load(ModFiles.file(FILE));
+	}
+
+	static void load(Path file) {
+		DataFiles.read(file, text -> {
+			JsonObject json = JsonParser.parseString(text).getAsJsonObject();
+			read(json);
+			return json;
+		});
 	}
 
 	/** Takes the combinations of a file in; broken ones are left out. */
@@ -293,12 +298,14 @@ public final class KeyCombos {
 	private static void save() {
 		String text = new Gson().toJson(write());
 		Path file = ModFiles.file(FILE);
-		WRITER.execute(() -> {
-			try {
-				ModFiles.writeAtomically(file, text);
-			} catch (IOException e) {
-				Lumio.LOGGER.warn("Could not keep the key combinations", e);
-			}
-		});
+		WRITER.execute(() -> write(file, text));
+	}
+
+	static void write(Path file, String text) {
+		try {
+			DataFiles.write(file, text);
+		} catch (IOException e) {
+			Logs.warn("Could not keep the key combinations", e);
+		}
 	}
 }

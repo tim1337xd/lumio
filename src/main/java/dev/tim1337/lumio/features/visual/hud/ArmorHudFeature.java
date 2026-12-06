@@ -54,7 +54,7 @@ public class ArmorHudFeature extends HudPanelFeature {
 	}
 
 	public boolean hidesVanillaBar() {
-		return isEnabled() && hideVanilla.get();
+		return isEnabled() && !failed() && hideVanilla.get();
 	}
 
 	private boolean vertical() {

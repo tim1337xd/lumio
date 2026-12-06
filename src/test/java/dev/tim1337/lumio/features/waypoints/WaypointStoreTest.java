@@ -34,7 +34,7 @@ class WaypointStoreTest {
 		WaypointGroup group = new WaypointGroup(store.newId(), "Glacite route", 0x5AC8FA);
 		group.areas().add("glacite_mineshafts");
 		group.show(WaypointGroup.Show.NEXT);
-		group.set(WaypointGroup.Look.THROUGH_WALLS, true);
+		group.set(WaypointGroup.Look.BEAM, true);
 		group.add(new Waypoint(12, 140, -84, "Entrance ladder"));
 		Waypoint vein = new Waypoint(18, 131, -97, "Tungsten vein");
 		vein.rgb(0xFF9F0A);
@@ -50,7 +50,7 @@ class WaypointStoreTest {
 		assertEquals("Glacite route", read.name());
 		assertEquals(List.of("glacite_mineshafts"), read.areas());
 		assertEquals(WaypointGroup.Show.NEXT, read.show());
-		assertTrue(read.has(WaypointGroup.Look.THROUGH_WALLS));
+		assertTrue(read.has(WaypointGroup.Look.BEAM));
 		assertEquals(1, read.next());
 		assertEquals("18, 131, -97", read.points().get(1).coords());
 		assertEquals(0xFF9F0A, read.points().get(1).rgb());
@@ -144,19 +144,32 @@ class WaypointStoreTest {
 	}
 
 	@Test
+	void anOldGroupWithThroughWallsLoadsAndKeepsTheRestOfItsLook() {
+		// before 2026-12-01 "Through walls" was a part of a group's look; every waypoint shows through walls now, and the part is not read again
+		JsonObject root = JsonParser.parseString("{\"groups\":[{\"id\":\"g1\",\"name\":\"Old\",\"show\":\"next\",\"label\":\"name\","
+			+ "\"look\":[\"block\",\"beam\",\"line\",\"through_walls\"],\"points\":[{\"x\":1,\"y\":64,\"z\":3}]},"
+			+ "{\"id\":\"g2\",\"name\":\"Off\",\"show\":\"all\",\"label\":\"name\",\"look\":[\"block\"],\"points\":[]}]}").getAsJsonObject();
+		List<WaypointGroup> groups = WaypointJson.read(root, id -> id == null ? "new" : id);
+		assertEquals(2, groups.size());
+		WaypointGroup old = groups.getFirst();
+		assertTrue(old.has(WaypointGroup.Look.BLOCK));
+		assertTrue(old.has(WaypointGroup.Look.BEAM));
+		assertTrue(old.has(WaypointGroup.Look.LINE));
+		assertEquals(1, old.points().size());
+		String written = WaypointJson.write(groups).toString();
+		assertFalse(written.contains("through_walls"), written);
+		assertEquals(WaypointGroup.Look.BLOCK.bit() | WaypointGroup.Look.BEAM.bit() | WaypointGroup.Look.LINE.bit(), old.lookBits(), "no other bit stays");
+	}
+
+	@Test
 	void aNewGroupShowsTheNextTwoWithItsBlockAndNoBeam() {
 		WaypointGroup group = new WaypointGroup("g", "New", 0x5AC8FA);
 		assertEquals(WaypointGroup.Show.NEXT, group.show());
 		assertEquals(2, group.nextCount());
 		assertEquals(WaypointGroup.Label.NAME, group.label());
-		assertFalse(group.labelBackground());
 		assertTrue(group.has(WaypointGroup.Look.BLOCK));
 		assertFalse(group.has(WaypointGroup.Look.BEAM));
-		group.labelSize(1.3f);
-		group.labelBackground(true);
 		WaypointGroup again = WaypointJson.read(WaypointJson.write(List.of(group)), id -> id).getFirst();
-		assertEquals(1.3f, again.labelSize(), 1e-4);
-		assertTrue(again.labelBackground());
 		assertEquals(2, again.nextCount());
 	}
 }

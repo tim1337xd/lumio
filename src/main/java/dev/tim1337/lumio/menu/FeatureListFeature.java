@@ -1,6 +1,7 @@
 package dev.tim1337.lumio.menu;
 
 import dev.tim1337.lumio.addon.Adapters;
+import dev.tim1337.lumio.api.experimental.ui.ResetNumbers;
 import dev.tim1337.lumio.api.feature.AddonFeature;
 import dev.tim1337.lumio.api.feature.AddonPage;
 import dev.tim1337.lumio.api.setting.AddonSetting;
@@ -8,6 +9,7 @@ import dev.tim1337.lumio.api.setting.Toggle;
 import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.setting.ActionRowSetting;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
+import dev.tim1337.lumio.config.setting.ButtonSetting;
 import dev.tim1337.lumio.config.setting.FeatureCardsSetting;
 import dev.tim1337.lumio.config.setting.FeatureGroupSetting;
 import dev.tim1337.lumio.config.setting.FeatureRowSetting;
@@ -64,9 +66,31 @@ public class FeatureListFeature extends Feature implements AddonPage {
 	private final java.util.Set<String> workInProgressGroups = new java.util.HashSet<>();
 	private final Map<String, NoteSetting> workNotes = new HashMap<>();
 	private final Map<String, ActionRowSetting> workReports = new HashMap<>();
-	/** What the note at the top of such a group says, and where problems are reported (the place the README names for feedback). */
+	/** What the note at the top of such a group says. */
 	public static final String WORK_IN_PROGRESS_NOTE = "These features are still being tested on Hypixel. Some may be wrong or unfinished. Please report what doesn't work.";
-	private static final String REPORT_URL = "https://github.com/tim1337xd/Lumio/issues";
+	/** Where problems are reported: Lumio's issues page, or for an add-on's page its own mod's ({@link #reportTo}); null leaves the button out. */
+	private String reportUrl = ReportLinks.LUMIO;
+	/** Whether the whole page is still being tested: a group page whose group its parent flagged, with the note once at its top. */
+	private boolean wholePageWork;
+	/** The groups with a plain "Report a problem" row at their top, without the tag or the note ({@link #reportRow}). */
+	private final java.util.Set<String> reportGroups = new java.util.HashSet<>();
+	/** Whether the page shows that row at its top: a group page whose group its parent named. */
+	private boolean reportOnTop;
+
+	/** Sets where the page's "Report a problem" leads, and its group pages' too (an add-on's pages, when it registers them). */
+	public void reportTo(String url) {
+		reportUrl = url;
+		if (subPages != null) {
+			for (FeatureListFeature page : subPages) {
+				page.reportTo(url);
+			}
+		}
+	}
+
+	/** @return where the page's "Report a problem" leads, or null for none */
+	public String reportUrl() {
+		return reportUrl;
+	}
 
 	/**
 	 * Flags a group as work in progress: a tag after its tab's name, the note and a report button at its top, and the tag on each of its
@@ -78,6 +102,13 @@ public class FeatureListFeature extends Feature implements AddonPage {
 		for (Feature feature : categories.getOrDefault(group, List.of())) {
 			feature.workInProgress();
 		}
+		return this;
+	}
+
+	/** Puts a plain "Report a problem" row at the top of a group, or of its page, before its lead: no tag and no note. */
+	@Override
+	public FeatureListFeature reportRow(String group) {
+		reportGroups.add(group);
 		return this;
 	}
 
@@ -132,7 +163,8 @@ public class FeatureListFeature extends Feature implements AddonPage {
 		for (List<Feature> features : categories.values()) {
 			count += features.size();
 		}
-		return count;
+		// a link row's feature is counted on its own page
+		return count - linked.size();
 	}
 
 	/** Gives the page a master switch: its features are off and unlisted while it is off. */
@@ -156,12 +188,24 @@ public class FeatureListFeature extends Feature implements AddonPage {
 
 	/** @return whether the feature is in one of this page's groups */
 	public boolean holds(Feature feature) {
+		if (linked.contains(feature)) {
+			// a link row: the feature lives on its own page
+			return false;
+		}
 		for (List<Feature> features : categories.values()) {
 			if (features.contains(feature)) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	/** Features of other pages this page shows as link rows ({@link #linkRow}): their rows are here, they live on their own page. */
+	private final Set<Feature> linked = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** @return whether the page shows a feature of another page as a link row, so its settings may open beside this page */
+	public boolean linksTo(Feature feature) {
+		return linked.contains(feature);
 	}
 
 	/** Page-level settings shown at the top, applying to all its features (such as "Only in SkyBlock"); persisted with the page. */
@@ -172,6 +216,9 @@ public class FeatureListFeature extends Feature implements AddonPage {
 		leadingSection = section;
 		for (AddonSetting<?> setting : settings) {
 			leading.add((Setting<?>) setting);
+			if (setting instanceof ButtonSetting button) {
+				button.ownedBy(nameText());
+			}
 		}
 		return this;
 	}
@@ -252,6 +299,60 @@ public class FeatureListFeature extends Feature implements AddonPage {
 		return this;
 	}
 
+	/** Quiet lines at the end of group pages that lead elsewhere, by the group's title: the text and the target page's or feature's name. */
+	private final Map<String, List<String[]>> pageLinks = new HashMap<>();
+	private final List<PageLinkSetting> links = new ArrayList<>();
+
+	@Override
+	public FeatureListFeature pageLink(String page, String text, String target) {
+		pageLinks.computeIfAbsent(page, key -> new ArrayList<>()).add(new String[] {text, target});
+		return this;
+	}
+
+	/** @return what a link leads to, by its name: the window "Reset numbers", a group page, then any feature */
+	private Feature linkTarget(String name) {
+		if (name.equals(ResetNumbers.TITLE)) {
+			return ResetNumbersPage.view();
+		}
+		Feature page = subPage(name);
+		if (page != null) {
+			return page;
+		}
+		for (Feature feature : dev.tim1337.lumio.config.FeatureManager.features()) {
+			if (feature.nameText().equals(name)) {
+				return feature;
+			}
+		}
+		return null;
+	}
+
+	/** Link rows of group pages, by the group's title: the feature of another page and the group it stands in there (null for none). */
+	private final Map<String, List<Object[]>> linkRows = new HashMap<>();
+	/** The group pages split into their features' groups however few they are, by title. */
+	private final Set<String> alwaysGrouped = new java.util.HashSet<>();
+
+	@Override
+	public FeatureListFeature linkRow(String page, AddonFeature feature, String group) {
+		linkRows.computeIfAbsent(page, key -> new ArrayList<>()).add(new Object[] {Adapters.featureOf(feature), group});
+		return this;
+	}
+
+	@Override
+	public FeatureListFeature grouped(String page) {
+		alwaysGrouped.add(page);
+		return this;
+	}
+
+	/** Settings at the top of group pages, by the group's title: the section and the settings. */
+	private final Map<String, Object[]> pageLeads = new HashMap<>();
+
+	/** Puts settings at the top of a group page ({@link #page}), above its features. */
+	@Override
+	public FeatureListFeature pageLead(String page, String section, AddonSetting<?>... settings) {
+		pageLeads.put(page, new Object[] {section, settings});
+		return this;
+	}
+
 	/** Shows the groups as tiles that lead to their pages ({@link #page}), below the page's own settings. */
 	public FeatureListFeature overview() {
 		overview = true;
@@ -270,13 +371,37 @@ public class FeatureListFeature extends Feature implements AddonPage {
 				page.parentPage = this;
 				page.master = master;
 				page.hereCheck = look.here();
+				page.reportUrl = reportUrl;
+				if (workInProgressGroups.contains(title)) {
+					// a group page still being tested: the tag on its entry, the note at its top
+					page.workInProgress();
+					page.wholePageWork = true;
+				} else if (reportGroups.contains(title)) {
+					page.reportOnTop = true;
+				}
 				// a long page lists its features under the groups they declared, one under the other; a short one stays one plain list
-				List<Feature> listed = categories.getOrDefault(title, List.of());
-				Map<String, List<Feature>> groups = PageGroups.split(listed, Feature::pageGroupName);
+				List<Feature> listed = new ArrayList<>(categories.getOrDefault(title, List.of()));
+				// link rows stand after the page's own features, in the group named for them
+				Map<Feature, String> linkGroups = new IdentityHashMap<>();
+				for (Object[] link : linkRows.getOrDefault(title, List.of())) {
+					Feature feature = (Feature) link[0];
+					listed.add(feature);
+					linkGroups.put(feature, (String) link[1]);
+					page.linked.add(feature);
+				}
+				Map<String, List<Feature>> groups = PageGroups.split(listed,
+					feature -> linkGroups.containsKey(feature) ? linkGroups.get(feature) : feature.pageGroupName(), alwaysGrouped.contains(title));
 				if (groups == null) {
 					page.category("", listed.toArray(new Feature[0]));
 				} else {
 					groups.forEach((group, features) -> page.category(group, features.toArray(new Feature[0])));
+				}
+				Object[] pageLead = pageLeads.get(title);
+				if (pageLead != null) {
+					page.lead((String) pageLead[0], (AddonSetting<?>[]) pageLead[1]);
+				}
+				for (String[] link : pageLinks.getOrDefault(title, List.of())) {
+					page.links.add(PageLinkSetting.quiet("page_link_" + page.links.size(), link[0], link[1], () -> linkTarget(link[1])));
 				}
 				String[] pageNote = pageNotes.get(title);
 				if (pageNote != null) {
@@ -287,6 +412,42 @@ public class FeatureListFeature extends Feature implements AddonPage {
 			subPages.addAll(adoptedPages);
 		}
 		return subPages;
+	}
+
+	/**
+	 * Adds the note of a group (or a whole page) still being tested, and the button to report what does not work where the page's mod takes
+	 * reports; made once per group. An add-on that names no issues page gets the note without the button.
+	 */
+	private void addWorkNote(List<Setting<?>> list, String key, String section) {
+		String id = key.toLowerCase(Locale.ROOT).replace(' ', '_');
+		NoteSetting workNote = workNotes.computeIfAbsent(key, k -> new NoteSetting("work_note_" + id, WORK_IN_PROGRESS_NOTE));
+		sections.put(workNote, section);
+		list.add(workNote);
+		addReport(list, key, section, false);
+	}
+
+	/**
+	 * Adds the button to report what does not work, where the page's mod takes reports; made once per group. Plain, it is a row on the card of what
+	 * follows it; else it has a card of its own under the note.
+	 */
+	private void addReport(List<Setting<?>> list, String key, String section, boolean plain) {
+		if (reportUrl == null) {
+			return;
+		}
+		String id = key.toLowerCase(Locale.ROOT).replace(' ', '_');
+		ActionRowSetting report = workReports.computeIfAbsent(key, k -> {
+			ActionRowSetting row = new ActionRowSetting("work_report_" + id, Component.literal("Report a problem"),
+				new ActionRowSetting.Look(() -> null, () -> -1, () -> "Report a problem", () -> "Opens the issues page in your browser, after you confirm",
+					() -> null, () -> null, () -> "Open…"),
+				() -> net.minecraft.client.gui.screens.ConfirmLinkScreen.confirmLinkNow(net.minecraft.client.Minecraft.getInstance().gui.screen(),
+					java.net.URI.create(reportUrl)));
+			if (plain) {
+				row.plain();
+			}
+			return row;
+		});
+		sections.put(report, section);
+		list.add(report);
 	}
 
 	/** @return the page's groups in order, each with its features (a plain list has the one group "") */
@@ -360,12 +521,14 @@ public class FeatureListFeature extends Feature implements AddonPage {
 
 	/** @return every feature the page lists, in order: the one group of a plain list, or all named groups of a long page one after the other */
 	public List<Feature> firstGroup() {
-		if (categories.size() == 1) {
+		if (categories.size() == 1 && linked.isEmpty()) {
 			return categories.values().iterator().next();
 		}
 		if (allListed == null) {
 			List<Feature> all = new ArrayList<>();
 			categories.values().forEach(all::addAll);
+			// a link row's feature counts on its own page's tile
+			all.removeIf(linked::contains);
 			allListed = all;
 		}
 		return allListed;
@@ -394,6 +557,11 @@ public class FeatureListFeature extends Feature implements AddonPage {
 	@Override
 	public List<Setting<?>> settings() {
 		List<Setting<?>> list = new ArrayList<>();
+		if (wholePageWork) {
+			addWorkNote(list, nameText(), leadingSection);
+		} else if (reportOnTop) {
+			addReport(list, nameText(), leadingSection, true);
+		}
 		for (Setting<?> setting : leading) {
 			sections.put(setting, leadingSection);
 			list.add(setting);
@@ -416,18 +584,9 @@ public class FeatureListFeature extends Feature implements AddonPage {
 				for (Feature feature : category.getValue()) {
 					feature.workInProgress();
 				}
-				NoteSetting workNote = workNotes.computeIfAbsent(category.getKey(), key -> new NoteSetting(
-					"work_note_" + key.toLowerCase(Locale.ROOT).replace(' ', '_'), WORK_IN_PROGRESS_NOTE));
-				sections.put(workNote, category.getKey());
-				list.add(workNote);
-				ActionRowSetting report = workReports.computeIfAbsent(category.getKey(), key -> new ActionRowSetting(
-					"work_report_" + key.toLowerCase(Locale.ROOT).replace(' ', '_'), Component.literal("Report a problem"),
-					new ActionRowSetting.Look(() -> null, () -> -1, () -> "Report a problem", () -> "Opens the issues page in your browser, after you confirm", () -> null,
-						() -> null, () -> "Open…"),
-					() -> net.minecraft.client.gui.screens.ConfirmLinkScreen.confirmLinkNow(net.minecraft.client.Minecraft.getInstance().gui.screen(),
-						java.net.URI.create(REPORT_URL))));
-				sections.put(report, category.getKey());
-				list.add(report);
+				addWorkNote(list, category.getKey(), category.getKey());
+			} else if (reportGroups.contains(category.getKey())) {
+				addReport(list, category.getKey(), category.getKey(), true);
 			}
 			// the features of a group are rows on one card; each row opens the feature's settings window
 			List<Feature> cards = category.getValue().stream().filter(feature -> !everything.contains(feature)).toList();
@@ -464,6 +623,10 @@ public class FeatureListFeature extends Feature implements AddonPage {
 		if (note != null) {
 			sections.put(note, "");
 			list.add(note);
+		}
+		for (PageLinkSetting link : links) {
+			sections.put(link, "Elsewhere");
+			list.add(link);
 		}
 		return list;
 	}

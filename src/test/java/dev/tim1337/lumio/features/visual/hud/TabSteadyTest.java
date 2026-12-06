@@ -67,14 +67,6 @@ class TabSteadyTest {
 	}
 
 	@Test
-	void neverWhileOpenNeverShrinks() {
-		TabSteady steady = new TabSteady(5);
-		steady.open("hub", 38);
-		assertEquals(40, steady.update(3, 0, TabSteady.NEVER));
-		assertEquals(40, steady.update(3, 10_000_000, TabSteady.NEVER));
-	}
-
-	@Test
 	void theLargestSizeOfAPlaceIsRememberedForTheSession() {
 		TabSteady steady = new TabSteady(5);
 		steady.open("hub", 12);

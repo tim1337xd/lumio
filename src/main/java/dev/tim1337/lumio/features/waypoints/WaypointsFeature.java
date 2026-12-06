@@ -9,16 +9,19 @@ import dev.tim1337.lumio.api.experimental.waypoint.WaypointCards;
 import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
 import dev.tim1337.lumio.config.setting.FloatSetting;
+import dev.tim1337.lumio.config.setting.KeySetting;
+import dev.tim1337.lumio.config.setting.Setting;
 import dev.tim1337.lumio.config.setting.StringSetting;
 import dev.tim1337.lumio.features.visual.screen.chat.ChatActions;
 import dev.tim1337.lumio.ModFeatures;
 import dev.tim1337.lumio.api.LumioChat;
 import dev.tim1337.lumio.api.experimental.draw.Radius;
-import dev.tim1337.lumio.render.LateSubmits;
 import dev.tim1337.lumio.ui.MacScreen;
 import dev.tim1337.lumio.ui.HudStyle;
 import dev.tim1337.lumio.ui.Ui;
 import dev.tim1337.lumio.ui.UiSounds;
+
+import com.google.gson.JsonObject;
 
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.DeltaTracker;
@@ -28,6 +31,7 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -50,22 +54,17 @@ public class WaypointsFeature extends Feature {
 	/** The group and the color the place card had last, so the next point goes where the last one went. */
 	private final StringSetting lastGroup = add(new StringSetting("last_group", Component.literal("Last group"), "", false));
 	private final StringSetting lastColor = add(new StringSetting("last_color", Component.literal("Last color"), "", false));
-	private final BooleanSetting chatButtons = add(new BooleanSetting("chat_buttons", Component.literal("\"+ Waypoint\" buttons"), true), CHAT,
-		"After coordinates in chat");
-	private final FloatSetting temporaryMinutes = add(new FloatSetting("temporary_minutes", Component.literal("Duration"), 3f, 1f, 10f, 0).unit(" min"), CHAT,
-		"For waypoints from chat");
-	/** The default of "Restart at 1 in a new lobby" for routes made from now on; each route has its own. */
-	private final BooleanSetting restartNewRoutes = add(new BooleanSetting("restart_new_routes", Component.literal("Restart per lobby"),
-		false), "Routes", "For new routes; each can differ");
+	private final BooleanSetting chatButtons = add(new BooleanSetting("chat_buttons", Component.literal("“+ Waypoint” under coordinates"), true), CHAT);
+	private final FloatSetting temporaryMinutes = add(new FloatSetting("temporary_minutes", Component.literal("Stays for"), 3f, 1f, 10f, 0).unit(" min"), CHAT);
 	private final LobbyWatch lobby = new LobbyWatch();
 	private int lobbyTick;
 	private String lobbyId;
-	private final BooleanSetting removeReached = add(new BooleanSetting("remove_reached", Component.literal("Remove when reached"), true), CHAT);
-	private final FloatSetting mostTemporary = add(new FloatSetting("most_temporary", Component.literal("Max temporary"), 5f, 1f, 10f, 0), CHAT);
+	/** How many waypoints from chat there are at most, the oldest going first; fixed since 2026-11-30 (a setting before, with this default). */
+	private static final int MOST_TEMPORARY = 5;
 	/** The waypoints from chat: never in a group until saved, gone after a while. */
 	private final TemporaryWaypoints temporary = new TemporaryWaypoints();
 	private Object temporaryWorld;
-	private static final String CHAT = "Chat";
+	private static final String CHAT = "From chat";
 	private static final long MILLIS_PER_MINUTE = 60_000L;
 	/** One look for all waypoints, also those of add-ons. */
 	private final WaypointLookSettings look = new WaypointLookSettings();
@@ -89,11 +88,6 @@ public class WaypointsFeature extends Feature {
 		for (dev.tim1337.lumio.config.setting.Setting<?> setting : look.settings()) {
 			add(setting, WaypointLookSettings.GROUP);
 		}
-	}
-
-	@Override
-	public boolean neverTabbed() {
-		return true;
 	}
 
 	public WaypointStore store() {
@@ -121,6 +115,26 @@ public class WaypointsFeature extends Feature {
 			@Override
 			public void show(String key, String name, int x, int y, int z, int rgb, boolean label) {
 				temporary.showOwned(key, name, x, y, z, rgb, label, System.currentTimeMillis());
+			}
+
+			@Override
+			public void show(String key, String name, int x, int y, int z, int rgb, boolean label, AddonWaypoints.Look look) {
+				temporary.showOwned(key, name, x, y, z, rgb, label, look, System.currentTimeMillis());
+			}
+
+			@Override
+			public void note(String key, String text) {
+				temporary.noteOwned(key, text);
+			}
+
+			@Override
+			public void rank(String key, AddonWaypoints.Rank rank) {
+				temporary.rankOwned(key, rank);
+			}
+
+			@Override
+			public void distance(String key, boolean shown) {
+				temporary.distanceOwned(key, shown);
 			}
 
 			@Override
@@ -173,6 +187,9 @@ public class WaypointsFeature extends Feature {
 		tickTemporary(client, now);
 		renderer.tick(client);
 		store.tick(now);
+		if (store.takeOldLabelBackground()) {
+			look.labelBackgroundOn();
+		}
 	}
 
 	/**
@@ -209,6 +226,7 @@ public class WaypointsFeature extends Feature {
 
 	public void select(WaypointGroup group) {
 		selected = group == null ? "" : group.id();
+		allShown = false;
 	}
 
 	/** Restarts the routes set to restart in a new lobby, when the player joined one. */
@@ -248,7 +266,6 @@ public class WaypointsFeature extends Feature {
 		WaypointGroup group = new WaypointGroup(store.newId(), "Group " + (store.groups().size() + 1),
 			WaypointColors.get(store.groups().size()));
 		group.areas().addAll(WaypointAreas.forNewGroup());
-		group.restartInNewLobby(restartNewRoutes.get());
 		store.add(group, WaypointAreas.everywhere(group));
 		select(group);
 		return group;
@@ -256,16 +273,9 @@ public class WaypointsFeature extends Feature {
 
 	/** Draws the beams, glows and route lines with the world. */
 	public void collect(LevelRenderContext context) {
-		if (!LateSubmits.wanted()) {
-			renderer.collect(context);
-		}
-	}
-
-	/** The same after the translucent terrain, when glows are drawn then (see {@link LateSubmits}): so water or glass behind a beam does not cover it. */
-	public void collectLate(LevelRenderContext context) {
-		if (LateSubmits.wanted()) {
-			renderer.collect(context);
-		}
+		// every waypoint shows through walls (2026-12-01): the game draws such quads in a step of their own after all terrain, also the translucent
+		// (leaves of a pack with half see-through pixels hid the Diana markers when they came late, 2026-11-28)
+		renderer.collect(context);
 	}
 
 	/** Draws the labels of the points with the HUD, under everything else of it. */
@@ -316,14 +326,14 @@ public class WaypointsFeature extends Feature {
 		WaypointMapView.drawNorth(ui, x + size - 14, y + 14);
 	}
 
-	/** The "Recording · N points" pill above the hotbar while a route is recorded. */
+	/** The "Recording Â· N points" pill above the hotbar while a route is recorded. */
 	public void renderRecording(GuiGraphicsExtractor graphics, DeltaTracker tracker) {
 		if (!placing.recording()) {
 			return;
 		}
 		Ui ui = new Ui(graphics, Minecraft.getInstance().font, HudStyle.palette(), ModFeatures.MENU.accentArgb(), 0f, false);
 		int count = placing.recorded();
-		String text = "Recording  ·  " + count + (count == 1 ? " point" : " points");
+		String text = "Recording  Â·  " + count + (count == 1 ? " point" : " points");
 		int width = ui.width(text) + RECORDING_PAD * 2 + RECORDING_DOT + 5;
 		int x = graphics.guiWidth() / 2 - width / 2;
 		int y = graphics.guiHeight() - RECORDING_ABOVE_BOTTOM;
@@ -394,7 +404,7 @@ public class WaypointsFeature extends Feature {
 	public void addFromChat(CoordParser.Found found, String sender) {
 		String name = found.name().isEmpty() ? "Waypoint" : found.name();
 		TemporaryWaypoints.Temp temp = temporary.add(found.x(), found.y(), found.z(), name, sender, System.currentTimeMillis(),
-			Math.round(mostTemporary.get()));
+			MOST_TEMPORARY);
 		UiSounds.click();
 		int minutes = Math.round(temporaryMinutes.get());
 		ChatActions.post(Component.literal("Temporary waypoint “" + temp.point().name() + "” for " + minutes + (minutes == 1 ? " minute." : " minutes.")),
@@ -441,14 +451,14 @@ public class WaypointsFeature extends Feature {
 		}
 	}
 
-	/** The temporary waypoints: gone on a world change, when their time is over, or (if wanted) when reached. */
+	/** The temporary waypoints: gone on a world change, when their time is over, or when reached. */
 	private void tickTemporary(Minecraft client, long now) {
 		if (client.level != temporaryWorld) {
 			temporaryWorld = client.level;
 			temporary.clear();
 		}
 		if (client.player != null && !temporary.list().isEmpty()) {
-			temporary.tick(now, Math.round(temporaryMinutes.get()) * MILLIS_PER_MINUTE, removeReached.get(), client.player.getX(), client.player.getY(),
+			temporary.tick(now, Math.round(temporaryMinutes.get()) * MILLIS_PER_MINUTE, true, client.player.getX(), client.player.getY(),
 				client.player.getZ());
 		}
 	}
@@ -528,6 +538,65 @@ public class WaypointsFeature extends Feature {
 		settingsTab = shown;
 	}
 
+	/** Whether the page shows All waypoints (the look, chat and keys of every waypoint) instead of a group; kept while the game runs. */
+	private boolean allShown;
+	/** A row of All waypoints the search led to, and until when it is lit (System.nanoTime), or null. */
+	private Setting<?> revealed;
+	private long revealedUntil;
+	private static final long REVEAL_NANOS = 1_200_000_000L;
+
+	boolean allShown() {
+		return allShown;
+	}
+
+	void showAll(boolean shown) {
+		allShown = shown;
+	}
+
+	/** @return the settings All waypoints shows: the look (the preview first), then From chat, then the keys */
+	List<Setting<?>> general() {
+		List<Setting<?>> all = new ArrayList<>(look.settings());
+		all.add(chatButtons);
+		all.add(temporaryMinutes);
+		for (Setting<?> setting : settings()) {
+			if (setting instanceof KeySetting) {
+				all.add(setting);
+			}
+		}
+		return all;
+	}
+
+	/** @return how lit a row of All waypoints is after the search led to it: 1 at first, down to 0 */
+	float revealed(Setting<?> setting) {
+		if (setting != revealed) {
+			return 0f;
+		}
+		long left = revealedUntil - System.nanoTime();
+		return left <= 0 ? 0f : (float) left / REVEAL_NANOS;
+	}
+
+	/** The page shows only itself: the general settings are drawn inside it, on All waypoints, which the search opens. */
+	@Override
+	public List<Setting<?>> shownSettings() {
+		return List.of(page);
+	}
+
+	@Override
+	public void reveal(Setting<?> setting) {
+		if (setting != null && general().contains(setting)) {
+			closeImport();
+			allShown = true;
+			revealed = setting;
+			revealedUntil = System.nanoTime() + REVEAL_NANOS;
+		}
+	}
+
+	@Override
+	public void load(JsonObject json) {
+		WaypointLookSettings.migrate(json);
+		super.load(json);
+	}
+
 	/** Makes a copy of a group, with all its points and settings, named "… copy", where the group shows; and shows it on the page. */
 	public WaypointGroup duplicate(WaypointGroup group) {
 		WaypointGroup copy = WaypointJson.readGroup(WaypointJson.write(group), id -> store.newId());
@@ -543,7 +612,6 @@ public class WaypointsFeature extends Feature {
 		group.areas().add(area);
 		group.show(show);
 		group.source(source);
-		group.restartInNewLobby(restartNewRoutes.get());
 		store.add(group, WaypointAreas.everywhere(group));
 		select(group);
 		return group;

@@ -1,7 +1,5 @@
 # Credits
 
-## Credits
-
 | Who | What it was | License |
 | --- | --- | --- |
 | [Fabric](https://fabricmc.net) (Loader, API, Loom) | The mod loader, the API and the build plugin the mod is built on. Not bundled: players install them | Apache-2.0 |

@@ -13,10 +13,12 @@ import java.util.List;
 
 /**
  * A card row that opens something: an icon tile, the title with a line under it, and on the right either a colored state and a button, or a short
- * text and a chevron (then the whole row is the button).
+ * text and a chevron (then the whole row is the button). A plain one is a row among the others on its group's card, without a card of its own.
  */
 public final class ActionRowControl extends Control {
 	private static final int HEIGHT = 40;
+	/** A plain row: the group's card gives it its padding. */
+	private static final int PLAIN_HEIGHT = 22;
 	/** How much of its color a state's text takes: the dot beside it carries the color, the text has to read in the light theme too. */
 	private static final float STATE_TINT = 0.3f;
 	private static final int PAD = 10;
@@ -53,12 +55,12 @@ public final class ActionRowControl extends Control {
 
 	@Override
 	public boolean bare() {
-		return true;
+		return !setting.isPlain();
 	}
 
 	@Override
 	protected int measure(Ui ui, int width) {
-		return HEIGHT + (subLines - 1) * SUB_LINE;
+		return (setting.isPlain() ? PLAIN_HEIGHT : HEIGHT) + (subLines - 1) * SUB_LINE;
 	}
 
 	@Override
@@ -69,19 +71,25 @@ public final class ActionRowControl extends Control {
 		boolean whole = label == null;
 		boolean over = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
 		float hover = hover(ui, 0, whole && over);
-		ui.rounded(x, y, width, height, Radius.LG, palette.card());
+		boolean plain = setting.isPlain();
+		if (!plain) {
+			ui.rounded(x, y, width, height, Radius.LG, palette.card());
+		}
 		if (hover > 0f) {
 			ui.rounded(x, y, width, height, Radius.LG, Ui.withOpacity(palette.hover(), hover));
 		}
-		ui.ring(x, y, width, height, Radius.LG, 1, palette.cardBorder());
+		if (!plain) {
+			ui.ring(x, y, width, height, Radius.LG, 1, palette.cardBorder());
+		}
+		int pad = plain ? 0 : PAD;
 		int middle = y + height / 2;
-		int textX = x + PAD;
+		int textX = x + pad;
 		String icon = look.icon() == null ? null : look.icon().get();
 		if (icon != null) {
 			ui.iconTile(icon, textX, middle - ICON_TILE / 2, ICON_TILE, ICON, Radius.SM, 0xFF000000 | look.iconRgb().getAsInt(), 0xFFFFFFFF);
 			textX += ICON_TILE + 9;
 		}
-		int right = x + width - PAD;
+		int right = x + width - pad;
 		if (whole) {
 			var pose = ui.graphics.pose();
 			pose.pushMatrix();
@@ -129,15 +137,24 @@ public final class ActionRowControl extends Control {
 		int room = right - textX;
 		if (sub == null || sub.isEmpty()) {
 			subLines = 1;
-			ui.textAtScaledBold(ui.fit(look.title().get(), room), textX, middle - 4.5f, 1f, palette.text());
+			title(ui, look.title().get(), room, textX, middle - 4.5f);
 		} else {
 			List<String> lines = ui.wrapScaled(sub, room, TextScale.SMALL, MOST_SUB_LINES);
 			subLines = Math.max(1, lines.size());
 			float top = middle - 10f - (subLines - 1) * SUB_LINE / 2f;
-			ui.textAtScaledBold(ui.fit(look.title().get(), room), textX, top, 1f, palette.text());
+			title(ui, look.title().get(), room, textX, top);
 			for (int i = 0; i < lines.size(); i++) {
 				ui.textAtScaled(lines.get(i), textX, top + 13f + i * SUB_LINE, TextScale.SMALL, palette.textSecondary());
 			}
+		}
+	}
+
+	/** The title, in bold on a card of its own, and as the other rows' names on the group's card. */
+	private void title(Ui ui, String title, int room, int textX, float textY) {
+		if (setting.isPlain()) {
+			ui.textAtScaled(ui.fit(title, room), textX, textY, 1f, ui.palette.text());
+		} else {
+			ui.textAtScaledBold(ui.fit(title, room), textX, textY, 1f, ui.palette.text());
 		}
 	}
 

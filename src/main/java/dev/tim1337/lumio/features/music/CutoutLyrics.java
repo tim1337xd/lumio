@@ -53,7 +53,7 @@ final class CutoutLyrics {
 	static final float TILE_ROUND = 0.13f;
 	/** How strong a tile and the glow of the word being sung are. */
 	private static final float TILE_OPACITY = 1f;
-	private static final float GLOW_OPACITY = 0.6f;
+	private static final float GLOW_OPACITY = 0.95f;
 	/**
 	 * Where the words need it to read ({@link LyricTones#shadow}), a word without a tile has a tight dark shadow a little below it, the word's
 	 * own shape and never a wide blur: this far off in text units, and this far behind the word as the layers of a line count it.
@@ -72,6 +72,11 @@ final class CutoutLyrics {
 	/** How far behind the words the tiles lie, as the layers of a line count it. */
 	private static final float TILE_DEPTH = -0.08f;
 	private static final float LAYER_NEARER = 0.15f;
+	/**
+	 * No sprites, shared: a line without any (given back, or drawn from distances) is never written into, and clearing every frame while the
+	 * lyrics are off made a new empty array per line.
+	 */
+	private static final LyricSprites.Sprite[] NO_SPRITES = new LyricSprites.Sprite[0];
 	/** A line whose sprites could not be made is tried again after this many frames; one not drawn for this many gives its sprites back. */
 	private static final long RETRY_FRAMES = 20L;
 	private static final long KEPT_FRAMES = 2L;
@@ -94,8 +99,11 @@ final class CutoutLyrics {
 	record Part(float[] tops, float[] fit, long[] appear, long[] goneFrom, long[] goneFor) {
 	}
 
-	/** What the column plans a line by: how tall each of its rows is, and when each starts. */
-	record Measure(float[] heights, long[] starts) {
+	/**
+	 * What the column plans a line by: how tall each of its rows is, when each starts, and the room its ad-libs take under its last row (0 for none there),
+	 * which the next line keeps clear of; and how many words it has.
+	 */
+	record Measure(float[] heights, long[] starts, float under, int words) {
 	}
 
 	/** One piece of a line: where it is cut from its sprite and where it stands in the column. */
@@ -135,7 +143,7 @@ final class CutoutLyrics {
 		CutoutWords.Cut[] cuts = new CutoutWords.Cut[0];
 		List<String> texts = List.of();
 		List<List<String>> sheets = List.of();
-		LyricSprites.Sprite[] sprites = new LyricSprites.Sprite[0];
+		LyricSprites.Sprite[] sprites = NO_SPRITES;
 		/** Whether the words have their places: once, when all sprites are ready. */
 		boolean placed;
 		Placed[] words = new Placed[0];
@@ -148,6 +156,12 @@ final class CutoutLyrics {
 		Part part;
 		/** The time its words were last shown at, which never runs back by a little. */
 		long shownAt = Long.MIN_VALUE;
+		/**
+		 * The occurrence it was last seen sung again as, and the time that was first drawn: the line may start again a moment after its time, and
+		 * the glow and fill of its words start from there, never part of the way in at once.
+		 */
+		LyricLine againSeen;
+		long againSeenAt;
 		long frame;
 		long triedAt = Long.MIN_VALUE / 2;
 	}
@@ -192,7 +206,7 @@ final class CutoutLyrics {
 				sprite.release();
 			}
 		}
-		layout.sprites = new LyricSprites.Sprite[0];
+		layout.sprites = NO_SPRITES;
 		layout.line = null;
 		layout.placed = false;
 	}
@@ -223,7 +237,7 @@ final class CutoutLyrics {
 		if (free.sdf) {
 			// drawn from distances: no sprites to make, every piece is its own text
 			free.cuts = new CutoutWords.Cut[free.texts.size()];
-			free.sprites = new LyricSprites.Sprite[0];
+			free.sprites = NO_SPRITES;
 			return free;
 		}
 		free.cuts = CutoutWords.pack(free.texts, row -> LyricSprites.drawnWidth(row, true), ROW_MOST, LyricSprites.MAX_ROWS, free.sheets);
@@ -274,13 +288,31 @@ final class CutoutLyrics {
 		fill(layout, line, endMs);
 		layout.sdf = true;
 		layout.cuts = new CutoutWords.Cut[layout.texts.size()];
-		float[] heights = layout.pieces.isEmpty() ? new float[0] : arrange(layout, new Placed[layout.pieces.size()]);
+		layout.words = new Placed[layout.pieces.size()];
+		float[] heights = layout.pieces.isEmpty() ? new float[0] : arrange(layout, layout.words);
 		long[] starts = new long[heights.length];
 		for (int group = 0; group < starts.length; group++) {
 			starts[group] = CutoutStack.groupStart(layout.pieces, group);
 		}
+		float under = underLastRow(layout, heights);
+		int words = layout.pieces.size();
 		layout.line = null;
-		return new Measure(heights, starts);
+		return new Measure(heights, starts, under, words);
+	}
+
+	/** @return the room the ad-libs of a measured line take under its last row: one that found no place beside its row stands there, maybe into the next line */
+	private float underLastRow(Layout layout, float[] heights) {
+		if (layout.adlibs.isEmpty() || heights.length == 0) {
+			return 0f;
+		}
+		layout.groupTops = CutoutStack.tops(heights, heights.length);
+		placeAdlibs(layout, LyricSprites.cleanSize());
+		float bottom = layout.groupTops[heights.length - 1] + heights[heights.length - 1];
+		float under = 0f;
+		for (Placed side : layout.sides) {
+			under = side.shown ? Math.max(under, side.y + side.tall / 2f + CutoutAdlibs.GAP - bottom) : under;
+		}
+		return under;
 	}
 
 	/** @return the text of a piece: a stretch of the line's text */
@@ -525,6 +557,10 @@ final class CutoutLyrics {
 	 * Submits a line. The pose is the line's own: its middle at the origin, in text units, down positive.
 	 *
 	 * @param endMs    when the line ends
+	 * @param again    the line as it is sung now, where it was sung again since it was placed: its words stand as they are and are sung by that one's
+	 *                 times, with its ad-libs ({@link LyricReplay}); else the line itself
+	 * @param againEnd when that ends
+	 * @param before   the line as it was sung the time before, whose last ad-lib may still be there; null for none
 	 * @param at       the time of the lyrics
 	 * @param alpha    how visible the line is as a whole: its way in and out
 	 * @param frame    the frame's number
@@ -537,7 +573,7 @@ final class CutoutLyrics {
 	 * @param backdrop what lies behind the line, which its tones are chosen by
 	 * @return whether the line was drawn: not while its sprites are being made
 	 */
-	boolean draw(SubmitNodeCollector collector, PoseStack pose, LyricLine line, long endMs, long at, float alpha, boolean animated, long frame, Part part,
+	boolean draw(SubmitNodeCollector collector, PoseStack pose, LyricLine line, long endMs, LyricLine again, long againEnd, LyricLine before, long at, float alpha, boolean animated, long frame, Part part,
 				 float top, float fadeTop, float fadeZone, float previous, LyricBackdrop backdrop) {
 		if (!CutoutSheets.available()) {
 			return false;
@@ -554,9 +590,16 @@ final class CutoutLyrics {
 		if (alpha <= 0.004f) {
 			return true;
 		}
-		List<Piece> pieces = layout.pieces;
+		// sung again: the words stand where they are, their times are the new occurrence's
+		Layout sungAs = again == line ? layout : placedLike(layout, again, againEnd, frame);
+		List<Piece> pieces = sungAs.pieces.size() == layout.pieces.size() ? sungAs.pieces : layout.pieces;
+		boolean replayed = pieces != layout.pieces;
 		layout.shownAt = layout.shownAt == Long.MIN_VALUE ? at : CutoutStack.steady(layout.shownAt, at);
 		long now = layout.shownAt;
+		if (replayed && layout.againSeen != again) {
+			layout.againSeen = again;
+			layout.againSeenAt = now;
+		}
 		backdrop.cutout(music.cutoutBase(), music.cutoutSecond(), tones, dimmed);
 		boolean pulsing = animated;
 		MusicFeature.WorldGlow glowMode = music.worldGlow.get();
@@ -566,18 +609,20 @@ final class CutoutLyrics {
 			Piece piece = pieces.get(i);
 			float scroll = scrolled(top + layout.groupTops[piece.group()] + word.y, fadeTop, fadeZone);
 			// how far the word is there (its way in and out), and how far it is dimmed: an older word of the line, a quiet one, a line already sung
-			float shown = CutoutStack.shown(i, now, layout.timing) * alpha * scroll;
+			float shown = CutoutStack.light(i, now, layout.timing, previous > 0.004f ? previous : 0f) * alpha * scroll;
 			float dim = dimShare(CutoutStack.rest(pieces, i, now), piece.quiet());
+			if (replayed) {
+				dim = Math.max(dim, animated ? LyricReplay.waiting(now, again.timeMs(), piece.startMs()) : now < piece.startMs() ? 1f : 0f);
+			}
 			if (previous > 0.004f) {
-				float whole = (1f - CutoutStack.gone(i, now, layout.timing)) * alpha * scroll;
-				shown += (whole - shown) * previous;
 				dim += (1f - dim) * previous;
 			}
 			if (shown <= 0.004f) {
 				continue;
 			}
 			boolean sung = CutoutStack.sung(pieces, i, now) && !piece.quiet() && previous <= 0.004f;
-			float beat = sung && pulsing ? LyricPulse.at(now - piece.startMs(), piece.endMs() - piece.startMs()) : 0f;
+			// with Whole text the sung word does not swell: every word glows alike, and a word that grew would grow its glow with it
+			float beat = sung && pulsing && glowMode != MusicFeature.WorldGlow.WHOLE_TEXT ? LyricPulse.at(now - piece.startMs(), piece.endMs() - piece.startMs()) : 0f;
 			// its way in and out, the only times it moves: in from a little below and a little smaller, out a little upward
 			float in = animated ? CutoutStack.in(i, now, layout.timing) : 1f;
 			float gone = animated ? CutoutStack.gone(i, now, layout.timing) : 0f;
@@ -588,7 +633,7 @@ final class CutoutLyrics {
 			pose.scale(grow, grow, 1f);
 			// only the key word has a tile: it stamps in when the word is sung (line-synced: at its estimated time), then stays with its line,
 			// dimming with it once sung, and goes only with its way out; the word being sung shows by its brightness and pulse, never by a box
-			float tiled = CutoutStamp.boxed(keyBox, word.onTile) ? CutoutStamp.tile(CutoutStamp.strength(now, piece.startMs()), CutoutStack.shown(i, now, layout.timing)) : 0f;
+			float tiled = CutoutStamp.boxed(keyBox, word.onTile) ? CutoutStamp.tile(tileStrength(layout, i, now, piece, replayed, again), CutoutStack.shown(i, now, layout.timing)) : 0f;
 			float stamp = animated ? CutoutStamp.scale(CutoutStamp.progress(now, piece.startMs())) : 1f;
 			float lettersOn = CutoutStamp.letters(tiled);
 			boolean onTile = lettersOn > 0.5f;
@@ -616,16 +661,22 @@ final class CutoutLyrics {
 			}
 			// the word being sung is the strongest: white on a dark background, the full deep tone on a bright one
 			// without the key word box the key word, once sung, keeps the sung word's brightness instead (its tile's room stays, nothing moves)
-			boolean bright = sung || !keyBox && word.onTile && CutoutStamp.placed(now, piece.startMs());
-			int free = bright ? tone(CutoutWords.Tone.SUNG, dim) : tone(piece.small() ? CutoutWords.Tone.SMALL : CutoutWords.Tone.WORD, dim);
+			// it fills in and out softly, never at once
+			boolean keyStays = !keyBox && word.onTile;
+			long start = replayed ? Math.max(piece.startMs(), layout.againSeenAt) : piece.startMs();
+			float bright = piece.quiet() ? 0f : (1f - previous) * LyricGlow.soft(now, start, keyStays ? Long.MAX_VALUE : Math.max(start, nextStart(pieces, i)), FILL_IN_MS, FILL_OUT_MS);
+			int plain = tone(piece.small() ? CutoutWords.Tone.SMALL : CutoutWords.Tone.WORD, dim);
+			int free = bright <= 0f ? plain : Ui.mix(plain, tone(CutoutWords.Tone.SUNG, dim), bright);
 			int letters = tone(word.pale ? CutoutWords.Tone.ON_PALE : CutoutWords.Tone.ON_DARK, dim);
 			int text = Ui.withOpacity(lettersOn <= 0f ? free : Ui.mix(free, letters, lettersOn),
 				// on a tile a word's letters keep more than the tile does as it comes and goes: both see-through, they would sink into it
 				Math.min(1f, onTile ? (float) Math.sqrt(shown) : shown));
 			// a glow only on a dark background, where light stands out (its tone is see-through on a bright one)
-			// the sung word glows; with Whole text every word does, more softly, and a line already sung more softly still
-			float glowShare = LyricGlow.of(glowMode, sung ? 1f : 0f, dim);
-			int glow = glowShare > 0f ? Ui.withOpacity(tones[CutoutWords.Tone.GLOW.ordinal()], Math.min(1f, GLOW_OPACITY * shown * glowShare * (1f + beat * LyricPulse.LIGHT))) : 0;
+			// the sung word glows, coming and going softly; with Whole text every word does alike, and a line already sung more softly
+			// sung again: the glow the last word had the time before goes softly; not on a tile, which hid it, as the tile goes first
+			boolean wasGlowing = replayed && animated && !CutoutStamp.boxed(keyBox, word.onTile);
+			float glowShare = LyricGlow.word(glowMode, now, start, Math.max(start, nextStart(pieces, i)), wasGlowing ? layout.againSeenAt : Long.MIN_VALUE, previous, piece.quiet());
+			int glow = glowShare > 0f ? Ui.withOpacity(tones[CutoutWords.Tone.GLOW.ordinal()], Math.min(1f, GLOW_OPACITY * shown * glowShare)) : 0;
 			// a tight shadow only where the words need it to read against what lies behind them
 			int shadow = onTile ? 0 : Ui.withOpacity(tone(CutoutWords.Tone.SHADOW, dim), shown);
 			pose.pushPose();
@@ -658,8 +709,50 @@ final class CutoutLyrics {
 			pose.popPose();
 		}
 		// the ad-libs: beside the words, each for its own time, in the color of a word that stands free, quieter
+		adlibs(collector, pose, sungAs, now, alpha, top, fadeTop, fadeZone, previous);
+		if (before != null) {
+			// the one of the time before ends as it would have, but is gone before the first of this time comes
+			long next = sungAs.adlibs.isEmpty() ? Long.MAX_VALUE : sungAs.adlibs.getFirst().startMs();
+			float left = next == Long.MAX_VALUE ? 1f : Math.clamp((next - now) / (float) ADLIB_WAY_MS, 0f, 1f);
+			if (left > 0f) {
+				adlibs(collector, pose, placedLike(layout, before, LyricTimes.nextStart(before, again), frame), now, alpha * left, top, fadeTop, fadeZone, previous);
+			}
+		}
+		return true;
+	}
+
+	/** @return when the word after a word is sung, or never for the last */
+	private static long nextStart(List<Piece> pieces, int index) {
+		return index + 1 < pieces.size() ? pieces.get(index + 1).startMs() : Long.MAX_VALUE;
+	}
+
+	/** The word being sung fills in to its bright tone over this, and back over this once the next one is sung, in milliseconds. */
+	static final long FILL_IN_MS = 120L;
+	static final long FILL_OUT_MS = 200L;
+
+	/** An ad-lib still there from the time before makes way for the first one of a line sung again within this time. */
+	private static final long ADLIB_WAY_MS = 150L;
+
+	/** @return the layout of another occurrence of a line, in the same rows: its times and its ad-libs */
+	private Layout placedLike(Layout standing, LyricLine line, long endMs, long frame) {
+		Layout layout = layout(line, endMs, frame);
+		layout.frame = frame;
+		if ((!layout.placed || layout.part != standing.part) && ready(layout, frame)) {
+			layout.part = standing.part;
+			place(layout);
+		}
+		return layout;
+	}
+
+	/** @return how strong the key word's tile is: sung again, the one of the time before goes softly, and it stamps in anew as its word is sung */
+	private static float tileStrength(Layout layout, int index, long now, Piece piece, boolean replayed, LyricLine again) {
+		float strength = CutoutStamp.strength(now, piece.startMs());
+		return replayed ? Math.max(strength, CutoutStamp.strength(now, layout.pieces.get(index).startMs()) * LyricReplay.before((now - again.timeMs()) / 1000f)) : strength;
+	}
+
+	private void adlibs(SubmitNodeCollector collector, PoseStack pose, Layout layout, long now, float alpha, float top, float fadeTop, float fadeZone, float previous) {
 		float quiet = dimShare(1f, true);
-		for (int k = 0; k < layout.sides.length; k++) {
+		for (int k = 0; layout.placed && k < layout.sides.length; k++) {
 			Placed side = layout.sides[k];
 			float strength = side.shown ? CutoutAdlibs.strength(layout.adlibs.get(k), now) * alpha * scrolled(top + side.y, fadeTop, fadeZone) : 0f;
 			if (strength <= 0.004f) {
@@ -682,7 +775,6 @@ final class CutoutLyrics {
 			letters(collector, pose, side, LyricSprites.Sprite.Layer.TEXT, false, text, 0);
 			pose.popPose();
 		}
-		return true;
 	}
 
 	/**

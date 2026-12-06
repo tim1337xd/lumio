@@ -10,10 +10,16 @@ public final class FeatureManagerAccess {
 
 	/** Applies configs as if the game's screen were this size in GUI units (null: no screen). */
 	public static void screen(int[] guiSize) {
-		FeatureManager.screenForTests = guiSize;
+		SharedConfig.screenForTests = guiSize;
 	}
 
 	public static boolean apply(String text, Set<ConfigPart> parts, Predicate<Feature> which) {
-		return FeatureManager.apply(text, parts, which, false);
+		return SharedConfig.apply(text, parts, which, false);
+	}
+
+	/** Forgets a test add-on: its features and its steps on saved settings. */
+	public static void forget(String addonId) {
+		FeatureManager.features().removeIf(feature -> addonId.equals(FeatureManager.addonOf(feature)));
+		AddonUpgrades.forget(addonId);
 	}
 }

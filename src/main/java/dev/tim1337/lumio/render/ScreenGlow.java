@@ -13,7 +13,6 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.resources.Identifier;
@@ -45,7 +44,7 @@ public final class ScreenGlow {
 	/** A glow reaches this much further than an outline of the same width. */
 	private static final float GLOW_REACH = 2.5f;
 
-	private record Slot(DynamicTexture texture, RenderType glow) {
+	private record Slot(PictureTexture texture, RenderType glow) {
 	}
 
 	/** Per-frame work buffers, reused: the arrays are large, and reallocating them every frame would load the garbage collector. */
@@ -88,7 +87,7 @@ public final class ScreenGlow {
 			slots = new Slot[SLOTS];
 			for (int i = 0; i < SLOTS; i++) {
 				Identifier id = Lumio.id("screen_glow/" + i);
-				DynamicTexture texture = new DynamicTexture(() -> "Lumio " + id, new NativeImage(NativeImage.Format.RGBA, SIZE, SIZE, true));
+				PictureTexture texture = new PictureTexture(() -> "Lumio " + id, new NativeImage(NativeImage.Format.RGBA, SIZE, SIZE, true));
 				Minecraft.getInstance().getTextureManager().register(id, texture);
 				slots[i] = new Slot(texture, OutlineRenderTypes.glow(id));
 			}

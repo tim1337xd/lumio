@@ -219,10 +219,6 @@ public class MenuPageTest {
 		assertEquals("Window and sound · Sound", menu.sectionOf(setting("ui_sound_volume")));
 		assertEquals("About · Help", menu.sectionOf(setting("disable_all")));
 		assertTrue(menu.alwaysTabbed());
-		// nothing folds on this page any more
-		for (var shown : menu.shownSettings()) {
-			assertFalse(menu.isCollapsible(menu.sectionOf(shown)), shown.key());
-		}
 		assertFalse(menu.shownSettings().contains(setting("glow_row")), "the setup's glow row is not on the page");
 		// the window's rows are the cursor's and borderless features' own settings, shown here
 		assertTrue(menu.shownSettings().contains(dev.tim1337.lumio.ModFeatures.BORDERLESS.settingOf("start_borderless")));

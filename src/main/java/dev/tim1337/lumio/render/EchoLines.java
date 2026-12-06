@@ -1,7 +1,5 @@
 package dev.tim1337.lumio.render;
 
-import dev.tim1337.lumio.Lumio;
-
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -26,7 +24,7 @@ public final class EchoLines {
 	static final float SHEET_LIGHT = 0.2f / COPY_LIGHT;
 	/** Lines are pushed this much away from the camera, so that the item covers them where it is in front: only what is outside it shows. */
 	private static final float PUSH = 1.004f;
-	private static final float REFERENCE_LINES = 1080f;
+	public static final float REFERENCE_LINES = 1080f;
 	private static RenderType type;
 
 	private EchoLines() {
@@ -35,7 +33,7 @@ public final class EchoLines {
 	/** @return how Echos are drawn: added to the screen, behind what is nearer */
 	public static RenderType type() {
 		if (type == null) {
-			type = OutlineRenderTypes.light(Lumio.id("textures/white.png"));
+			type = OutlineRenderTypes.light(FileTexture.WHITE);
 		}
 		return type;
 	}

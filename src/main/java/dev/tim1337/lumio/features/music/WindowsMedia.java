@@ -31,7 +31,7 @@ import java.util.regex.Pattern;
 final class WindowsMedia {
 	// interface and class names as defined by Windows
 	/** A music player's app id, preferred over other playing apps. */
-	private static final Pattern MUSIC_APP = Pattern.compile("(?i).*(Apple|Cider|iTunes|Music|Spotify).*");
+	private static final Pattern MUSIC_APP = Pattern.compile("(?i)Apple|Cider|iTunes|Music|Spotify");
 	private static final String MANAGER_CLASS = "Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager";
 	private static final Guid.GUID MANAGER_STATICS = new Guid.GUID("{2050c4ee-11a0-57de-aed7-c97c70338245}");
 	private static final Guid.GUID ASYNC_INFO = new Guid.GUID("{00000036-0000-0000-C000-000000000046}");
@@ -393,7 +393,7 @@ final class WindowsMedia {
 					continue;
 				}
 				String app = readString(callPointer(session, SESSION_APP));
-				if (MUSIC_APP.matcher(app).matches()) {
+				if (MUSIC_APP.matcher(app).find()) {
 					release(playing);
 					return session;
 				}

@@ -43,7 +43,9 @@ import dev.tim1337.lumio.ui.EditableHud;
 
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Registry of every feature of the mod and of the menu pages that list them. Features are created once, in declaration order, and look each other
@@ -137,5 +139,25 @@ public final class ModFeatures {
 		huds.addAll(Addons.huds().keySet());
 		huds.addAll(List.of(BOSS_BARS, HELD_ITEM_TRANSFORM, CHAT, WAYPOINT_MAP));
 		return huds;
+	}
+
+	/** The list of {@link #editableHudsKept}, and the add-ons' elements and status bar values it was made with. */
+	private static List<EditableHud> editableView;
+	private static Map<EditableHud, String> editableViewAddons;
+	private static Object editableViewStatus;
+
+	/**
+	 * @return the elements of {@link #editableHuds}, in its order, as one list that cannot be changed, for code that walks them every frame (the open
+	 *         chat): made again only when the add-ons' elements or the source of the status bars' values change, the only things the list follows
+	 */
+	public static List<EditableHud> editableHudsKept() {
+		Map<EditableHud, String> addons = Addons.huds();
+		Object status = Addons.status();
+		if (editableView == null || addons != editableViewAddons || status != editableViewStatus) {
+			editableView = Collections.unmodifiableList(editableHuds());
+			editableViewAddons = addons;
+			editableViewStatus = status;
+		}
+		return editableView;
 	}
 }

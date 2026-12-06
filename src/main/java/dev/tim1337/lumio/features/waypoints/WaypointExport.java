@@ -92,7 +92,8 @@ public final class WaypointExport {
 			}
 			json.add("waypoints", points);
 			json.addProperty("ordered", group.show() == WaypointGroup.Show.NEXT);
-			json.addProperty("renderThroughWalls", group.has(WaypointGroup.Look.THROUGH_WALLS));
+			// every waypoint of Lumio shows through walls
+			json.addProperty("renderThroughWalls", true);
 			array.add(json);
 		}
 		return WaypointImport.SKYBLOCKER + pack(new Gson().toJson(array));

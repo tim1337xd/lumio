@@ -23,11 +23,11 @@ public enum ConfigPart {
 
 	/** Setting keys that store the position, size or per-element look (depth effect) of a HUD element. */
 	private static final Set<String> LAYOUT_KEYS = Set.of("x", "y", "scale", "x_offset", "y_offset", "top", "window_x", "window_y", "name_dx", "name_dy", "name_scale",
-		"chat_size", "panel_depth", "see_through", "anchor_x", "anchor_y");
+		"chat_size", "panel_depth", "see_through", "anchor_x", "anchor_y", "size_chosen");
 	/** The status bars store a position and size per bar: health_x, mana_scale, ... */
 	private static final Pattern BAR_LAYOUT = Pattern.compile("^[a-z]+_(x|y|scale)$");
 	/** Menu setting keys that are part of the look: the theme, the accent and the depth effect of the HUD. */
-	private static final Set<String> MENU_COLOR_KEYS = Set.of("theme", "accent", "hud_depth", "hud_accent", "hud_background", "hud_see_through", "hud_glow", "hud_glow_soft", "hud_size",
+	private static final Set<String> MENU_COLOR_KEYS = Set.of("theme", "accent", "hud_depth", "hud_accent", "hud_theme", "hud_glass_theme", "hud_plain_backing", "hud_see_through", "hud_glow", "hud_glow_soft", "hud_size",
 		"hud_width_mode", "hud_width", "hud_line_spacing", "hud_title", "hud_status");
 
 	public final String key;

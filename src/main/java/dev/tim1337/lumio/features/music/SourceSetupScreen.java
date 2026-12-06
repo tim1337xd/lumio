@@ -11,6 +11,7 @@ import dev.tim1337.lumio.ui.HudStyle;
 import dev.tim1337.lumio.ui.Ui;
 import dev.tim1337.lumio.ui.UiGlow;
 import dev.tim1337.lumio.ui.UiSounds;
+import dev.tim1337.lumio.ui.WindowFrame;
 import dev.tim1337.lumio.ui.controls.ButtonControl;
 
 import com.mojang.blaze3d.platform.InputConstants;
@@ -87,8 +88,7 @@ public final class SourceSetupScreen extends Screen {
 
 	private final Screen parent;
 	private final Kind kind;
-	private final Spring open = Spring.bouncy(Spring.GENTLE);
-	private final Spring close = Spring.smooth(Spring.DEFAULT);
+	private final WindowFrame frame = new WindowFrame();
 	/** The content slides in from the side it comes from: 1 or -1 when a step changed, moving to 0. */
 	private final Spring slide = Spring.smooth(Spring.SNAPPY);
 	/** How far each step's check has popped in, from 0 to 1. */
@@ -100,9 +100,7 @@ public final class SourceSetupScreen extends Screen {
 	private final Map<String, Runnable> buttonActions = new HashMap<>();
 	private ButtonControl pressedButton;
 	private static final String PRIMARY_KEY = "primary:";
-	private boolean closing;
 	private int step;
-	private long last = System.nanoTime();
 	private float time;
 	/** The text field of the step and whether its text shows. */
 	private String field = "";
@@ -214,7 +212,7 @@ public final class SourceSetupScreen extends Screen {
 	private void signIn() {
 		signingIn = true;
 		MusicService.setSpotifyClientId(ModFeatures.MUSIC.spotifyClientId());
-		MusicService.connectSpotify(uri -> Util.getPlatform().openUri(uri));
+		MusicService.connectSpotify(MusicLinks::ask);
 	}
 
 	/** The source is used for the music from now on; the window closes on its own a little later. */
@@ -260,30 +258,21 @@ public final class SourceSetupScreen extends Screen {
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 		hits.clear();
 		shownButtons.clear();
-		long now = System.nanoTime();
-		float dt = Math.min(0.1f, (now - last) / 1_000_000_000f);
-		last = now;
+		float dt = frame.frameSeconds();
 		time += dt;
 		advance(dt);
 		Ui.setZoom(1f);
 		Ui ui = new Ui(graphics, font, HudStyle.palette(), ModFeatures.MENU.accentArgb(), dt, true);
-		float grown = open.follow(ui, 1f);
-		float gone = close.follow(ui, closing ? 1f : 0f);
-		if (closing && gone > 0.97f) {
+		if (frame.closed(ui)) {
 			minecraft.gui.setScreen(parent);
 			return;
 		}
-		float fade = Mth.clamp(Math.min(grown, 1f - gone), 0f, 1f);
+		float fade = frame.fade();
 		int w = boxWidth();
 		int h = boxHeight();
 		int x = (width - w) / 2;
 		int y = (height - h) / 2;
-		var pose = graphics.pose();
-		pose.pushMatrix();
-		float scale = 0.92f + 0.08f * Math.min(grown, 1.04f) - 0.06f * gone;
-		pose.translate(x + w / 2f, y + h / 2f);
-		pose.scale(scale, scale);
-		pose.translate(-(x + w / 2f), -(y + h / 2f));
+		frame.push(graphics, x, y, w, h);
 		if (HudStyle.palette().glass()) {
 			Glass.body(ui, x, y, w, h, Radius.XXL, fade, true, UiGlow.Target.MENU);
 		} else {
@@ -307,7 +296,7 @@ public final class SourceSetupScreen extends Screen {
 			Glass.edges(ui, x, y, w, h, Radius.XXL, fade, true, UiGlow.Target.MENU);
 		}
 		Ui.setAlpha(1f);
-		pose.popMatrix();
+		graphics.pose().popMatrix();
 	}
 
 	/** Moves the checks, the finish's countdown and the look for Cider; takes the answers of Cider that came. */
@@ -419,7 +408,7 @@ public final class SourceSetupScreen extends Screen {
 				at = paragraph(ui, "Open the Spotify developer dashboard and log in; the first time, accept the terms. Click Create app: any name and "
 					+ "description work. Add the redirect address below as the Redirect URI, tick Web API, then Save.", x, at, w);
 				at = redirect(ui, x, at + 8, w, mouseX, mouseY);
-				button(ui, mouseX, mouseY, x, at + 10, "Open dashboard", false, true, () -> Util.getPlatform().openUri(URI.create(DASHBOARD)));
+				button(ui, mouseX, mouseY, x, at + 10, "Open dashboard", false, true, () -> MusicLinks.ask(URI.create(DASHBOARD)));
 			}
 			case 1 -> {
 				int at = title(ui, "Paste your Client ID", x, y);
@@ -754,7 +743,7 @@ public final class SourceSetupScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (ScreenInput.button(event) != 0 || closing) {
+		if (ScreenInput.button(event) != 0 || frame.closing()) {
 			return true;
 		}
 		fieldFocused = false;
@@ -839,10 +828,7 @@ public final class SourceSetupScreen extends Screen {
 
 	@Override
 	public void onClose() {
-		if (!closing) {
-			closing = true;
-			UiSounds.play(UiSounds.Cue.CLOSE);
-		}
+		frame.close();
 	}
 
 	@Override

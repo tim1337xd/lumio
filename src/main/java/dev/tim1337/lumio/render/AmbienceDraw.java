@@ -18,7 +18,6 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -342,7 +341,7 @@ public final class AmbienceDraw {
 	}
 
 	private static void register(Identifier id, NativeImage image) {
-		DynamicTexture texture = new DynamicTexture(() -> "Lumio " + id.getPath(), image);
+		PictureTexture texture = new PictureTexture(() -> "Lumio " + id.getPath(), image);
 		texture.upload();
 		Minecraft.getInstance().getTextureManager().register(id, texture);
 	}

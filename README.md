@@ -6,7 +6,7 @@ A calm, good-looking Minecraft: sky, music with lyrics, menus and HUD in one cli
 
 ![Minecraft 26.2 · 26.3](https://img.shields.io/badge/Minecraft-26.2_·_26.3-6d28d9?style=flat-square)
 ![Loader Fabric](https://img.shields.io/badge/Loader-Fabric-6d28d9?style=flat-square)
-![Version 1.0.0 Beta 2](https://img.shields.io/badge/Version-1.0.0_Beta_2-6d28d9?style=flat-square)
+![Version 1.0.0 Beta 3](https://img.shields.io/badge/Version-1.0.0_Beta_3-6d28d9?style=flat-square)
 ![License GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-6d28d9?style=flat-square)
 
 **[Download from GitHub Releases](https://github.com/tim1337xd/Lumio/releases)** · [SkyBlock add-on](https://github.com/tim1337xd/Lumio-SkyBlock) · [Changelog](CHANGELOG.md)
@@ -61,7 +61,7 @@ Coming from Beta 1? Replace the old jar by hand once; from Beta 2 on, Lumio tell
 <details>
 <summary><b>HUD</b> · editor, status bars, info bar</summary>
 
-- Hotbar, status bars, boss bars, armor, scoreboard and player list in one style.
+- Hotbar, status bars, boss bars, armor, scoreboard and player list in one style, as glass panels or Plain: the text alone over the game.
 - An info bar with time, frames, ping, place and the song.
 - A HUD editor: move, resize and snap everything by drag and drop.
 - Elements step back while a menu is open.

@@ -10,10 +10,8 @@ import java.util.List;
  * arrives there anew, so a point once left is not taken again by itself.
  */
 final class RouteProgress {
-	/** The reach a point counts as reached in, in blocks across, and its bounds. */
-	static final int DEFAULT_REACH = 5;
-	static final int MIN_REACH = 2;
-	static final int MAX_REACH = 12;
+	/** The reach a point counts as reached in, in blocks across: fixed since 2026-11-30 (it was a group setting with this default). */
+	static final int REACH_BLOCKS = 5;
 	/** How far above or below the point's middle the player may be and still be at it, in blocks. */
 	static final double VERTICAL_BLOCKS = 4.0;
 	/** A point counts as passed only this close to it, in blocks. */

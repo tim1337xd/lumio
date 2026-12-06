@@ -26,7 +26,15 @@ public final class PageGroups {
 	 * @return the groups in order, each with its features; null when the page stays one plain list (too short, or no feature declared a group)
 	 */
 	public static <T> Map<String, List<T>> split(List<T> features, Function<T, String> groupOf) {
-		if (features.size() < FROM) {
+		return split(features, groupOf, false);
+	}
+
+	/**
+	 * @param always whether the page is split however few features it has (a page that asked for its groups, {@code AddonPage.grouped})
+	 * @return the groups in order, as {@link #split(List, Function)}; null when no feature declared a group, or the page is short and not split always
+	 */
+	public static <T> Map<String, List<T>> split(List<T> features, Function<T, String> groupOf, boolean always) {
+		if (!always && features.size() < FROM) {
 			return null;
 		}
 		boolean declared = false;

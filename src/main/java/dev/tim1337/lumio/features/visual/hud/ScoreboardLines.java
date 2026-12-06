@@ -40,13 +40,12 @@ final class ScoreboardLines {
 	record Icon(String name, String symbol, Component rest, int rgb) {
 	}
 
-	/** What a value gained, as Hypixel writes it after the value: "12,480,553 (+5)". */
-	private static final Pattern GAIN = Pattern.compile("\\s*\\(\\+([0-9][0-9,.]*[kKmMbB]?)\\)\\s*$");
+	/** What a value gained, as Hypixel writes it after the value: "12,480,553 (+5)". Its spaces start where a run of them starts, so a long run is tried once. */
+	private static final Pattern GAIN = Pattern.compile("(?<!\\s)\\s*\\(\\+([0-9][0-9,.]*[kKmMbB]?)\\)\\s*$");
 	private static final char COLOR_MARK = '§';
-	private static final Pattern NUMBER = Pattern.compile("^-?[0-9][0-9,]*(?:\\.[0-9]+)?$");
-
-	/** A number is only shortened from this many digits on. */
-	private static final double LEAST_TO_SHORTEN = 10000.0;
+	/** An amount as Hypixel writes it, with commas between the thousands: only such numbers are written shorter (see {@link #shortened(String)}). It starts
+	 * after a color code, never within one: "§625,855,123" is 25,855,123 in gold, not 625 million (2026-11-30). */
+	private static final Pattern AMOUNT = Pattern.compile("(?:(?<=§[0-9a-fk-orA-FK-OR])|(?<![0-9§]))-?[0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]+)?");
 
 	/** @return where what a value gained starts in its text, or -1 */
 	static int gainStart(String value) {
@@ -88,17 +87,84 @@ final class ScoreboardLines {
 		return symbol;
 	}
 
-	/** @return a number written shorter, readably: "12,480,553" is "12.5M"; a text that is no number, or a small one, as it is */
+	/**
+	 * @param labelWidth the line's label, never cut
+	 * @param fullValue  its value in full
+	 * @param gap        the gap between them
+	 * @param room       the width the line may take
+	 * @return whether the line is written with its amounts short: only when it does not fit in full, decided for each line on its own
+	 */
+	static boolean writeShorter(float labelWidth, float fullValue, float gap, float room) {
+		return ScoreGains.rowWidth(labelWidth, fullValue, gap) > room;
+	}
+
+	/**
+	 * The short form of an amount: the one the scoreboard's currency rows already had ({@link ShortNumber}, K, M, B in capitals; 2026-11-30, the
+	 * lines shortened to fit wrote "26.3m" beside a row's "26.3M"): 25,855,123 is 25.9M, 8,748 is 8.75K, 2,000,000 is 2M. A number under 1,000, or a
+	 * text that is no number, stays as it is.
+	 */
+	static String shortAmount(String number) {
+		return ShortNumber.of(number);
+	}
+
+	/**
+	 * @return a value with each of its amounts in the short form, the rest of it as it is; the same text when it has none. Only an amount standing on
+	 *     its own counts: not within a word or an id, and not beside "/" or "%" (progress such as "1,200/5,000", shares), so dates, times, levels and
+	 *     ids are never touched
+	 */
 	static String shortened(String value) {
-		String text = value.strip();
-		if (!NUMBER.matcher(text).matches()) {
-			return value;
+		Matcher matcher = AMOUNT.matcher(value);
+		StringBuilder out = null;
+		int copied = 0;
+		while (matcher.find()) {
+			if (!standsAlone(value, matcher.start(), matcher.end())) {
+				continue;
+			}
+			if (out == null) {
+				out = new StringBuilder(value.length());
+			}
+			out.append(value, copied, matcher.start()).append(shortAmount(matcher.group()));
+			copied = matcher.end();
 		}
-		double number = Double.parseDouble(text.replace(",", ""));
-		if (Math.abs(number) < LEAST_TO_SHORTEN) {
-			return value;
+		return out == null ? value : out.append(value, copied, value.length()).toString();
+	}
+
+	/** @return a value with each of its amounts in the short form, every part keeping its style; null when it has no amount to shorten */
+	static Component shortened(Component value) {
+		MutableComponent out = Component.empty();
+		boolean[] changed = {false};
+		value.visit((Style style, String part) -> {
+			String shorter = shortened(part);
+			changed[0] |= !shorter.equals(part);
+			out.append(Component.literal(shorter).withStyle(style));
+			return Optional.empty();
+		}, Style.EMPTY);
+		return changed[0] ? out : null;
+	}
+
+	/** @return whether the number from one place to another stands on its own in the text, as an amount does */
+	private static boolean standsAlone(String text, int start, int end) {
+		if (start > 0) {
+			char before = text.charAt(start - 1);
+			// a color code right before it ("§6") is no part of a word
+			boolean colored = start >= 2 && text.charAt(start - 2) == COLOR_MARK;
+			if (!colored && (Character.isLetterOrDigit(before) || before == '.' || before == ',' || before == '/')) {
+				return false;
+			}
+			if (before == ' ' && start >= 2 && text.charAt(start - 2) == '/') {
+				return false;
+			}
 		}
-		return ShortNumber.of(text);
+		if (end < text.length()) {
+			char after = text.charAt(end);
+			if (Character.isLetterOrDigit(after) || after == '%' || after == '/' || after == ',') {
+				return false;
+			}
+			if (after == ' ' && end + 1 < text.length() && (text.charAt(end + 1) == '/' || text.charAt(end + 1) == '%')) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** @return the name of the mod's icon for a line's leading symbol, or null when the symbol itself is drawn */

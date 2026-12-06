@@ -2,7 +2,7 @@
 
 The add-on API lets other mods add features to Lumio: pages in its menu, HUD panels in its look, info bar segments, status bar
 values, tab list cards and more. Package `dev.tim1337.lumio.api`, a small Fabric mod of its own (mod id `lumio-api`,
-the `api` subproject) that Lumio ships inside its jar. Current API version: **1.31.0** (`LumioApi.version()`).
+the `api` subproject) that Lumio ships inside its jar. Current API version: **1.38.0** (`LumioApi.version()`).
 
 The first add-on is *Lumio: Hypixel SkyBlock* (`lumio-skyblock`). It is a mod of its own (project
 `Lumio-SkyBlock`) and uses nothing of Lumio but this API.
@@ -90,6 +90,7 @@ also return them from `info()`.
 |---|---|
 | `settings()` | The factory of settings (also `LumioApi.settings()` and, inside a feature, `settings()`) |
 | `registerFeature` | A feature: an `AddonFeature` (switch, settings, its page) or an `AddonPanel` (a HUD panel) |
+| `registerSettingsUpgrade(name, step)` | A step on the add-on's saved settings before any feature reads them, for values that move to another feature or key; for the settings file and every config loaded or imported |
 | `registerPage` | A sidebar page made with `AddonPage.create`: categories, category pages, a master switch |
 | `registerHud(panel, group)` | A panel in the HUD editor's element list, in a group |
 | `registerSimulator` | Activities the HUD editor's Simulate menu can play, with their moments |
@@ -99,7 +100,7 @@ also return them from `info()`.
 | `registerLocation` | Where the player is: the current place, its group, the known places (keybinds "Where it works", the Home card) |
 | `registerPlaceFeatures` | The features the Home "You are in" card offers for a place |
 | `registerChatListener` | Server messages, chat lines and the action bar, from the main mod's own mixins |
-| `registerHighlighter` | Entity outlines (only while the entity is visible to the player) |
+| `registerHighlighter` | Entity outlines; Lumio's own outline is drawn with the entity in the frames it is drawn, hidden by anything in front of it (never through walls) |
 | `registerSuggestions` | Command suggestions |
 | `registerScreenHooks` | Drawing and input on container screens, or taking a screen over (storage overlay) |
 | `registerFeatureSets`, `registerSetup` | Feature sets on the Configs page; the "How you play" step of the setup |
@@ -133,8 +134,8 @@ The stable part:
 - **Features** (`feature/`): `AddonFeature` (id, name, switch, settings with `add`, icon, child features, keys, saving), `AddonPanel` (size,
   `drawPanel`, glass, header and settings card shared by all panels, modes, parts the editor can hide, Simulate, `frameSeconds()`),
   `AddonPage`, `FeatureView` (a feature of either part, as providers see it), `SettingGroup`, `PanelPicture`, `KeyPlace`.
-- **Settings** (`setting/`): `Toggle`, `Choice` (segmented, radio, dropdown), `Slider` (with value field; linear or logarithmic, with snap values, as a percentage or an amount of coins), `ColorChoice`, `TextInput`,
-  `Action` (a button), `MultiToggle`, `OrderedChoice` (a list to switch on and order), `InfoLine`, made by `SettingFactory`.
+- **Settings** (`setting/`): `Toggle`, `Choice` (segmented, radio, dropdown; all of an enum's constants or only some), `Slider` (with value field; linear or logarithmic, with snap values, as a percentage or an amount of coins), `ColorChoice`, `TextInput`,
+  `Action` (a button, with its key beside it when it has one), `MultiToggle`, `OrderedChoice` (a list to switch on and order), `InfoLine`, made by `SettingFactory`.
 - **Main settings, read-only**: `MainSettings` (animations, bounce, accent, the restyled inventory, the info bar's place).
 - **Drawing**: `Canvas` (`draw/`): UI fonts, rounded shapes, rings and arcs, icons, the accent.
 
@@ -174,8 +175,8 @@ Probes that tell what Lumio and its add-ons do, for the Debug log switch (its fi
 - For tools: `addSink(DebugSink)` / `removeSink`, `wantLogFile(owner, on)` (keep the log file written), `setUpdateTestServer(address)` (Lumio's
   updater asks a local test server instead of GitHub, never in a public release).
 
-Lumio's unit test `ProbeGuardTest` (and the SkyBlock add-on's copy) fails on an unguarded probe. The private debug add-on (Lumio: Debug) is the
-tool that listens; it is never published.
+Lumio's unit test `ProbeGuardTest` (and the SkyBlock add-on's copy) fails on an unguarded probe. A debug tool that listens is
+not part of Lumio.
 
 `api.spi` is the internal bridge to the running Lumio: not part of the API promise, and never used by add-ons. Nothing of the
 stable part uses the experimental part or the bridge in its signatures (`ApiSnapshotTest` checks it).

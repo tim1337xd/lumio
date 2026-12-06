@@ -119,7 +119,10 @@ public final class PanelKit {
 	 * @param boxes filled with each part's box, for clicks
 	 */
 	public static void segmented(Canvas ui, int x, int y, int width, String[] labels, int selected, int mouseX, int mouseY, int[][] boxes) {
-		ui.rounded(x, y, width, SEGMENT_HEIGHT, Radius.MD, Draw.withOpacity(HudTheme.text(), 0.07f));
+		// a Plain panel has no surfaces: no track, only the part chosen and the one under the mouse
+		if (!Draw.plain()) {
+			ui.rounded(x, y, width, SEGMENT_HEIGHT, Radius.MD, Draw.withOpacity(HudTheme.text(), 0.07f));
+		}
 		int inner = width - 4;
 		for (int i = 0; i < labels.length; i++) {
 			int from = x + 2 + inner * i / labels.length;
@@ -147,8 +150,11 @@ public final class PanelKit {
 	/** Draws a filter chip: brighter and bold when selected, lighter when hovered. */
 	public static void chip(Canvas ui, int[] box, String label, boolean selected, int mouseX, int mouseY) {
 		boolean over = inside(box, mouseX, mouseY);
-		float fill = selected ? 0.2f : over ? 0.12f : 0.07f;
-		ui.rounded(box[0], box[1], box[2], box[3], Radius.SM, Draw.withOpacity(HudTheme.text(), fill));
+		// on a Plain panel a chip is its word only, with a small box behind it while the mouse is over it
+		float fill = Draw.plain() ? over ? 0.14f : 0f : selected ? 0.2f : over ? 0.12f : 0.07f;
+		if (fill > 0f) {
+			ui.rounded(box[0], box[1], box[2], box[3], Radius.SM, Draw.withOpacity(HudTheme.text(), fill));
+		}
 		// centered: a chip as wide as its label has its padding on both sides, a wider one (a page's standard width) its label in the middle
 		float y = box[1] + box[3] / 2f - 3.5f;
 		if (selected) {
@@ -160,6 +166,9 @@ public final class PanelKit {
 
 	/** Draws an inner card: a slightly lighter area with a fine edge; an accent edge for the one in use. */
 	public static void card(Canvas ui, int x, int y, int width, int height, float accent) {
+		if (Draw.plain()) {
+			return;
+		}
 		ui.rounded(x, y, width, height, Radius.LG, Draw.withOpacity(HudTheme.text(), 0.045f));
 		ui.ring(x, y, width, height, Radius.LG, 1, Draw.withOpacity(HudTheme.text(), 0.08f));
 		if (accent > 0.01f) {
@@ -181,8 +190,10 @@ public final class PanelKit {
 		var pose = graphics.pose();
 		pose.pushMatrix();
 		pose.translate(0f, -rise);
-		ui.rounded(x, y, size, size, Radius.SM, Draw.mix(HudTheme.slot(), HudTheme.text(), 0.03f + 0.05f * lift));
-		ui.ring(x, y, size, size, Radius.SM, 1, Draw.withOpacity(HudTheme.text(), 0.08f + 0.18f * lift));
+		if (!Draw.plain()) {
+			ui.rounded(x, y, size, size, Radius.SM, Draw.mix(HudTheme.slot(), HudTheme.text(), 0.03f + 0.05f * lift));
+			ui.ring(x, y, size, size, Radius.SM, 1, Draw.withOpacity(HudTheme.text(), 0.08f + 0.18f * lift));
+		}
 		if (rarity != 0) {
 			ui.softLight(x + size / 2f, y + size / 2f, size * GLOW, size * GLOW, Draw.withOpacity(rarity, 0.16f + 0.08f * lift));
 			int line = Math.max(4, Math.round(size * RARITY_LINE));
@@ -203,7 +214,7 @@ public final class PanelKit {
 			graphics.nextStratum();
 			float countScale = 0.62f;
 			float width = ui.boldWidthScaled(count, countScale);
-			ui.textAtScaledBold(count, x + size - 2f - width + 0.5f, y + size - 7.5f + 0.5f, countScale, 0xC0000000);
+			BoldText.shadow(ui, count, x + size - 2f - width + 0.5f, y + size - 7.5f + 0.5f, countScale, 0xC0000000, 0xFFFFFFFF);
 			ui.textAtScaledBold(count, x + size - 2f - width, y + size - 7.5f, countScale, 0xFFFFFFFF);
 		}
 		pose.popMatrix();
@@ -292,9 +303,54 @@ public final class PanelKit {
 	public static void header(Canvas ui, int width, String icon, int[] tile, String title, String meta, int metaColor, boolean dot, float metaRoom) {
 		float right = width - PAD - metaRoom;
 		if (meta != null && !meta.isEmpty() && metaRoom <= 0f) {
-			right = headerStatus(ui, right, meta, metaColor, dot);
+			right = headerStatus(ui, right, headerTitleEnd(ui, title), meta, metaColor, dot);
 		}
 		headerTitle(ui, icon, tile, title, right);
+	}
+
+	/** The least gap between the title and what stands on the header's right. */
+	public static final float HEADER_GAP = 4f;
+	/** The title's gap after the icon tile, and the room the status dot takes before the status. */
+	private static final float TITLE_GAP = 5f;
+	private static final float STATUS_DOT_ROOM = 9f;
+
+	/** @return where the header's title starts: after the icon tile, which a Plain panel does not have */
+	public static float headerTitleX() {
+		return Draw.plain() ? PAD : PAD + TILE + TITLE_GAP;
+	}
+
+	/** @return where the header's title ends when it is whole: what stands on the right starts {@link #HEADER_GAP} after it or gives way */
+	public static float headerTitleEnd(Canvas ui, String title) {
+		return headerTitleX() + BoldText.width(ui, title, TITLE, HudTheme.text());
+	}
+
+	/**
+	 * Draws the header's quiet value on the right beside a title, which keeps its room (2026-12-02): whole where it fits after the title, else only
+	 * its green dot, else nothing; the two never overlap.
+	 *
+	 * @param titleEnd where the whole title ends ({@link #headerTitleEnd}), or 0 without a title
+	 * @return where it starts on the left, its dot included; {@code right} when nothing of it fits
+	 */
+	public static float headerStatus(Canvas ui, float right, float titleEnd, String meta, int metaColor, boolean dot) {
+		return switch (statusBeside(ui, right - titleEnd - HEADER_GAP, meta, dot)) {
+			case WHOLE -> headerStatus(ui, right, meta, metaColor, dot);
+			case DOT -> headerStatus(ui, right, "", metaColor, true);
+			case NOTHING -> right;
+		};
+	}
+
+	/** What of the header's status has room beside the title. */
+	public enum HeaderStatus {
+		WHOLE, DOT, NOTHING
+	}
+
+	/** @return how much of a status has this room: all of it, else its dot alone when it has one, else nothing; text is never cut */
+	public static HeaderStatus statusBeside(Canvas ui, float room, String meta, boolean dot) {
+		float dotRoom = dot ? STATUS_DOT_ROOM : 0f;
+		if (dotRoom + ui.widthScaled(meta, META) <= room) {
+			return HeaderStatus.WHOLE;
+		}
+		return dot && dotRoom <= room ? HeaderStatus.DOT : HeaderStatus.NOTHING;
 	}
 
 	/**
@@ -311,7 +367,7 @@ public final class PanelKit {
 		if (dot) {
 			ui.softLight(right - 5f, middle, 4f, Draw.withOpacity(GREEN, 0.5f));
 			ui.discAt(right - 5f, middle, 3.5f, GREEN);
-			right -= 9f;
+			right -= STATUS_DOT_ROOM;
 		}
 		return right;
 	}
@@ -322,21 +378,27 @@ public final class PanelKit {
 	 * @return where the title ends on the right
 	 */
 	public static float headerTitle(Canvas ui, String icon, int[] tile, String title, float right) {
-		ui.roundedGradient(PAD, TOP, TILE, TILE, Radius.XS, tile[0], tile[1]);
-		ui.icon(icon, PAD + 3, TOP + 3, TILE - 6, 0xFFFFFFFF);
+		// on a Plain panel the title is a plain line: no icon tile
+		boolean plain = Draw.plain();
+		if (!plain) {
+			ui.roundedGradient(PAD, TOP, TILE, TILE, Radius.XS, tile[0], tile[1]);
+			ui.icon(icon, PAD + 3, TOP + 3, TILE - 6, 0xFFFFFFFF);
+		}
+		float titleX = headerTitleX();
 		float middle = TOP + TILE / 2f;
-		int titleRoom = Math.round(right - (PAD + TILE + 5) - 4);
-		String shown = ui.fit(title, titleRoom);
-		ui.textAtScaledBold(shown, PAD + TILE + 5, middle - 3.6f, TITLE, HudTheme.text());
-		return PAD + TILE + 5 + ui.boldWidthScaled(shown, TITLE);
+		String shown = BoldText.fit(ui, title, right - titleX - HEADER_GAP, TITLE, HudTheme.text());
+		ui.textAtScaledBold(shown, titleX, middle - 3.6f, TITLE, HudTheme.text());
+		return titleX + BoldText.width(ui, shown, TITLE, HudTheme.text());
 	}
 
-	/** A text cut to a width between words, remembered with the width it was cut for, as rows ask for it every frame. */
-	private record WordFit(float room, float scale, String text) {
+	/** A text cut to a width between words, remembered with all it was cut for (the font and its size too), as rows ask for it every frame. */
+	private record WordFit(float room, float scale, float zoom, boolean pixelFont, int generation, String text) {
 	}
 
 	private static final Map<String, WordFit> WORD_FITS = new HashMap<>();
 	private static final int MOST_WORD_FITS = 500;
+	/** Any opaque color: names are cut as bold text. */
+	private static final int OPAQUE = 0xFF000000;
 
 	/**
 	 * @return a name in bold cut to a width between words with an ellipsis, so no word is cut in the middle; only a first word longer than the
@@ -344,7 +406,8 @@ public final class PanelKit {
 	 */
 	public static String fitWords(Canvas ui, String text, float room, float scale) {
 		WordFit known = WORD_FITS.get(text);
-		if (known != null && known.room() == room && known.scale() == scale) {
+		if (known != null && known.room() == room && known.scale() == scale && known.zoom() == Draw.zoom() && known.pixelFont() == Draw.pixelFont()
+			&& known.generation() == TextMeasures.generation()) {
 			return known.text();
 		}
 		String fitted = text;
@@ -359,13 +422,13 @@ public final class PanelKit {
 				}
 			}
 			if (fitted.isEmpty()) {
-				fitted = ui.fit(words[0], Math.round(room / scale));
+				fitted = BoldText.fit(ui, words[0], room, scale, OPAQUE);
 			}
 		}
 		if (WORD_FITS.size() > MOST_WORD_FITS) {
 			WORD_FITS.clear();
 		}
-		WORD_FITS.put(text, new WordFit(room, scale, fitted));
+		WORD_FITS.put(text, new WordFit(room, scale, Draw.zoom(), Draw.pixelFont(), TextMeasures.generation(), fitted));
 		return fitted;
 	}
 
@@ -388,7 +451,9 @@ public final class PanelKit {
 		float height = 11f;
 		float x = right - width;
 		float y = TOP + (TILE - height) / 2f;
-		ui.roundedSmooth(x, y, width, height, 4f, Draw.withOpacity(HudTheme.text(), 0.08f));
+		if (!Draw.plain()) {
+			ui.roundedSmooth(x, y, width, height, 4f, Draw.withOpacity(HudTheme.text(), 0.08f));
+		}
 		float cursor = x + 1f;
 		for (int i = 0; i < labels.length; i++) {
 			float part = ui.widthScaled(labels[i], SMALL) + 8f;
@@ -418,7 +483,10 @@ public final class PanelKit {
 		if (glow > 0.01f) {
 			ui.softLight(centerX, centerY, radius + 6f, Draw.withOpacity(color, 0.3f * glow));
 		}
-		ui.arc(centerX, centerY, radius, thickness, 0f, 1f, Draw.faded(Draw.withOpacity(HudTheme.text(), TRACK)));
+		if (!Draw.plain()) {
+			// a Plain panel shows the part done only
+			ui.arc(centerX, centerY, radius, thickness, 0f, 1f, Draw.faded(Draw.withOpacity(HudTheme.text(), TRACK)));
+		}
 		float done = Mth.clamp(fraction, 0f, 1f);
 		if (done >= 0.999f) {
 			ui.arc(centerX, centerY, radius, thickness, 0f, 1f, Draw.faded(color));
@@ -449,8 +517,10 @@ public final class PanelKit {
 	public static float tag(Canvas ui, String text, float x, float y, int color) {
 		float width = tagWidth(ui, text);
 		// the backing keeps a dark red or gold readable over any panel and any world
-		ui.roundedSmooth(x, y, width, TAG, 3f, TAG_BACKING);
-		ui.roundedSmooth(x, y, width, TAG, 3f, Draw.withOpacity(color, 0.16f));
+		if (!Draw.plain()) {
+			ui.roundedSmooth(x, y, width, TAG, 3f, TAG_BACKING);
+			ui.roundedSmooth(x, y, width, TAG, 3f, Draw.withOpacity(color, 0.16f));
+		}
 		ui.textAtScaledBold(text, x + CHIP_SIDE, y + TAG / 2f - 2.7f, SMALL, readable(color));
 		return width;
 	}
@@ -459,7 +529,9 @@ public final class PanelKit {
 
 	/** Draws a stat tile: a soft box with a small label over a bold value. */
 	public static void stat(Canvas ui, float x, float y, float width, String label, String value) {
-		ui.roundedSmooth(x, y, width, STAT, Radius.SM, Draw.withOpacity(HudTheme.text(), 0.05f));
+		if (!Draw.plain()) {
+			ui.roundedSmooth(x, y, width, STAT, Radius.SM, Draw.withOpacity(HudTheme.text(), 0.05f));
+		}
 		// a label is short and whole at every width: a narrow tile sets it a little smaller rather than cutting it
 		float labelRoom = width - STAT_LABEL_SIDES;
 		float labelSize = Math.min(SMALL, labelRoom / Math.max(1f, ui.widthScaled(label, 1f)));
@@ -498,9 +570,14 @@ public final class PanelKit {
 			HudTheme.panel(ui, 0, Math.round(y), width, SIMPLE_ROW, SIMPLE_RADIUS, HudTheme.opacity());
 		}
 		int tileY = Math.round(y + (SIMPLE_ROW - SIMPLE_TILE) / 2f);
-		ui.roundedGradient(3, tileY, SIMPLE_TILE, SIMPLE_TILE, 3f, tile[0], tile[1]);
-		ui.icon(icon, 5, tileY + 2, SIMPLE_TILE - 4, 0xFFFFFFFF);
-		float nameX = 3 + SIMPLE_TILE + 5;
+		if (Draw.plain()) {
+			// no tile on a Plain panel: the icon itself in the tile's color
+			ui.icon(icon, 5, tileY + 2, SIMPLE_TILE - 4, tile[0]);
+		} else {
+			ui.roundedGradient(3, tileY, SIMPLE_TILE, SIMPLE_TILE, 3f, tile[0], tile[1]);
+			ui.icon(icon, 5, tileY + 2, SIMPLE_TILE - 4, 0xFFFFFFFF);
+		}
+		float nameX = simpleNameX();
 		float valueWidth = Math.max(SIMPLE_VALUE, ui.boldWidthScaled(value, META));
 		boolean withBar = fraction >= 0f;
 		float nameRoom = withBar ? SIMPLE_NAME : width - nameX - valueWidth - 10f;
@@ -514,6 +591,14 @@ public final class PanelKit {
 				bar(ui, barX, y + SIMPLE_ROW / 2f - BAR / 2f, barWidth, BAR, fraction, barColor);
 			}
 		}
+	}
+
+	/** The gap between a simple row's icon and its name on a Plain panel, where the icon stands without its tile. */
+	private static final float SIMPLE_PLAIN_ICON_GAP = 3f;
+
+	/** @return where a simple row's name starts: after the icon tile, or on a Plain panel right after the icon (2026-11-29: it stood apart from it) */
+	public static float simpleNameX() {
+		return Draw.plain() ? 5 + SIMPLE_TILE - 4 + SIMPLE_PLAIN_ICON_GAP : 3 + SIMPLE_TILE + 5;
 	}
 
 	/** @return the height of a stack of simple rows */

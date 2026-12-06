@@ -412,13 +412,18 @@ public class HeldItemTransformFeature extends Feature implements EditableHud {
 	}
 
 	@Override
+	public void hudResetPosition() {
+		x.reset();
+		y.reset();
+	}
+
+	@Override
 	public void hudReset() {
 		size.reset();
 		sizeX.reset();
 		sizeY.reset();
 		sizeZ.reset();
-		x.reset();
-		y.reset();
+		hudResetPosition();
 	}
 
 	/**

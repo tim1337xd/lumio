@@ -23,8 +23,8 @@ import java.util.zip.GZIPInputStream;
 /**
  * Reads waypoint lists other mods share, and tells which one a text is: Lumio's own JSON; Skyblocker's ("[Skyblocker-Waypoint-Data-V1]" and its
  * older ordered lists, gzipped Base64 JSON); SkyHanni's and ColeWeight's (a JSON list of points with "options.name", which SkyHanni numbers);
- * Skytils' ("&lt;Skytils-Waypoint-Data&gt;(V1):" gzipped, or plain Base64 JSON); and plain coordinates, one per line. The formats follow the
- * sources of Skyblocker and SkyHanni. Everything is untrusted: sizes are limited before anything is decoded, and broken points are left out.
+ * Skytils' ("&lt;Skytils-Waypoint-Data&gt;(V1):" gzipped, or plain Base64 JSON); and plain coordinates, one per line. The formats are read
+ * with this mod's own code, from what the formats hold (headers and keys). Everything is untrusted: sizes are limited before anything is decoded, and broken points are left out.
  */
 public final class WaypointImport {
 	/** The longest text taken, and the most a gzipped one may unpack to. */
@@ -146,9 +146,7 @@ public final class WaypointImport {
 				if (bool(json, "ordered")) {
 					group.show(WaypointGroup.Show.NEXT);
 				}
-				if (json.get("renderThroughWalls") instanceof JsonPrimitive through && through.isBoolean()) {
-					group.set(WaypointGroup.Look.THROUGH_WALLS, through.getAsBoolean());
-				}
+				// "renderThroughWalls" is not read: every waypoint of Lumio shows through walls
 				addSkyblockerPoints(group, json.get("waypoints"));
 				reads.add(new Read(group, string(json, "island")));
 			}

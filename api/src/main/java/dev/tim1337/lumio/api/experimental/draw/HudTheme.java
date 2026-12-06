@@ -37,6 +37,14 @@ public final class HudTheme {
 		return Backend.get().hud().readable(rgb);
 	}
 
+	/**
+	 * @return how bright it typically is behind the text of a panel or window in the theme drawn now, as a relative luminance (0 black to 1 white): what a
+	 *         colored text needs its contrast against
+	 */
+	public static double behindText() {
+		return Backend.get().hud().behindText();
+	}
+
 	/** @return the color of a thin line between a panel's parts, at an opacity, visible on every theme */
 	public static int line(float opacity) {
 		return Backend.get().hud().line(opacity);
@@ -92,6 +100,8 @@ public final class HudTheme {
 		float opacity();
 
 		int readable(int rgb);
+
+		double behindText();
 
 		boolean blurBehind(Canvas canvas, int width, int height, float blur, float fade);
 

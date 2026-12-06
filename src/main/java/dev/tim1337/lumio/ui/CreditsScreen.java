@@ -6,7 +6,6 @@ import dev.tim1337.lumio.addon.Addons;
 import dev.tim1337.lumio.api.AddonInfo;
 import dev.tim1337.lumio.api.experimental.draw.Radius;
 import dev.tim1337.lumio.api.experimental.draw.TextScale;
-import dev.tim1337.lumio.api.experimental.motion.Spring;
 import dev.tim1337.lumio.api.experimental.util.Logs;
 
 import net.fabricmc.loader.api.FabricLoader;
@@ -109,13 +108,10 @@ public class CreditsScreen extends Screen {
 	}
 
 	private final Screen parent;
-	private final Spring open = Spring.bouncy(Spring.GENTLE);
-	private final Spring close = Spring.smooth(Spring.DEFAULT);
-	private boolean closing;
+	private final WindowFrame frame = new WindowFrame();
 	private double scroll;
 	private double scrollTarget;
 	private int contentHeight;
-	private long last = System.nanoTime();
 
 	public CreditsScreen(Screen parent) {
 		super(Component.literal("Credits"));
@@ -140,10 +136,7 @@ public class CreditsScreen extends Screen {
 
 	@Override
 	public void onClose() {
-		if (!closing) {
-			closing = true;
-			UiSounds.play(UiSounds.Cue.CLOSE);
-		}
+		frame.close();
 	}
 
 	@Override
@@ -154,36 +147,22 @@ public class CreditsScreen extends Screen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		long now = System.nanoTime();
-		float dt = Math.min(0.1f, (now - last) / 1_000_000_000f);
-		last = now;
+		float dt = frame.frameSeconds();
 		Ui.setZoom(1f);
 		Ui ui = new Ui(graphics, font, HudStyle.palette(), ModFeatures.MENU.accentArgb(), dt, true);
-		float grown = open.follow(ui, 1f);
-		float gone = close.follow(ui, closing ? 1f : 0f);
-		if (closing && gone > 0.97f) {
+		if (frame.closed(ui)) {
 			minecraft.gui.setScreen(parent);
 			return;
 		}
-		float fade = Mth.clamp(Math.min(grown, 1f - gone), 0f, 1f);
+		float fade = frame.fade();
 		scroll += (scrollTarget - scroll) * (1f - Math.exp(-dt * 14f));
 
 		int x = left();
 		int y = top();
 		int w = boxWidth();
 		int h = boxHeight();
-		var pose = graphics.pose();
-		pose.pushMatrix();
-		float scale = 0.92f + 0.08f * Math.min(grown, 1.04f) - 0.06f * gone;
-		pose.translate(x + w / 2f, y + h / 2f);
-		pose.scale(scale, scale);
-		pose.translate(-(x + w / 2f), -(y + h / 2f));
-		if (HudStyle.palette().glass()) {
-			Glass.body(ui, x, y, w, h, Radius.XXL, fade, true, UiGlow.Target.MENU);
-			Glass.edges(ui, x, y, w, h, Radius.XXL, fade, true, UiGlow.Target.MENU);
-		} else {
-			HudStyle.panel(ui, x, y, w, h, Radius.XXL, HudStyle.opacity() * fade, UiGlow.Target.MENU, fade);
-		}
+		frame.push(graphics, x, y, w, h);
+		WindowFrame.surface(ui, x, y, w, h, Radius.XXL, fade);
 		Ui.setAlpha(fade);
 
 		ui.textAtScaled("Credits", x + PAD, y + 18, TextScale.TITLE, HudStyle.text());
@@ -226,7 +205,7 @@ public class CreditsScreen extends Screen {
 		Glass.button(ui, bx, by, bw, 28, Radius.MD, over ? 1f : 0f, 1f);
 		ui.textCentered("Done", bx + bw / 2, by + 14, HudStyle.text());
 		Ui.setAlpha(1f);
-		pose.popMatrix();
+		graphics.pose().popMatrix();
 	}
 
 	@Override

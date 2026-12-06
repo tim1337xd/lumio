@@ -44,8 +44,8 @@ public final class NavListControl extends Control {
 
 	/** Takes the rows that show now: what their sub-pages hold follows what is set. */
 	private void follow() {
-		List<NavListSetting.Item> now = setting.items();
-		if (!now.equals(items)) {
+		List<NavListSetting.Item> now = setting.items(items);
+		if (now != items) {
 			items = now;
 			values = new String[now.size()];
 			dots = new int[now.size()];

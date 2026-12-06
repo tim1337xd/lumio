@@ -1,8 +1,11 @@
 package dev.tim1337.lumio.api.experimental.ui;
 
+import dev.tim1337.lumio.api.feature.AddonFeature;
 import dev.tim1337.lumio.api.setting.AddonSetting;
 import dev.tim1337.lumio.api.setting.Choice;
+import dev.tim1337.lumio.api.setting.ColorChoice;
 import dev.tim1337.lumio.api.setting.MultiToggle;
+import dev.tim1337.lumio.api.setting.TextInput;
 import dev.tim1337.lumio.api.spi.Backend;
 
 import net.minecraft.network.chat.Component;
@@ -46,6 +49,16 @@ public final class SettingRows {
 
 		void colors(MultiToggle chips, int[] rgb);
 
+		void color(AddonSetting<Void> row, ColorChoice color);
+
+		void viewOnly(MultiToggle choices);
+
+		void whenEmpty(TextInput field, Supplier<String> text);
+
+		AddonSetting<Void> link(String key, String text, AddonFeature target, boolean inCard);
+
+		AddonSetting<Void> table(String key, Component label, int[] rowRgb, List<MultiToggle> columns);
+
 		void ask(Question question);
 	}
 
@@ -68,6 +81,49 @@ public final class SettingRows {
 	/** Colors the chips of a chip switch, one 0xRRGGBB per option, in their order. */
 	public static void colors(MultiToggle chips, int... rgb) {
 		Backend.get().rows().colors(chips, rgb);
+	}
+
+	/**
+	 * Shows a color's swatch in a row of buttons, before them; a click opens its picker. The color is a setting of its own, saved under its own key: add
+	 * it to the feature as well, hidden, as the row shows it.
+	 *
+	 * @param row made by {@link #buttons}
+	 */
+	public static void color(AddonSetting<Void> row, ColorChoice color) {
+		Backend.get().rows().color(row, color);
+	}
+
+	/** Makes a chip switch or list show switches that are settings of their own, each saved under its own key: the row itself saves nothing. */
+	public static void viewOnly(MultiToggle choices) {
+		Backend.get().rows().viewOnly(choices);
+	}
+
+	/** Gives an empty text field its grey text, read when drawn, instead of "Not set": such as what is used while nothing is typed. The value stays empty. */
+	public static void whenEmpty(TextInput field, Supplier<String> text) {
+		Backend.get().rows().whenEmpty(field, text);
+	}
+
+	/**
+	 * @param text   what the link is about, such as "Price and style"
+	 * @param inCard whether it stands among other rows of a group, on their card; otherwise in a group of its own, without a card
+	 * @return a quiet row for the end of a sheet that opens another feature's settings: the text, an arrow and that feature's name; it has no value
+	 */
+	public static AddonSetting<Void> link(String key, String text, AddonFeature target, boolean inCard) {
+		return Backend.get().rows().link(key, text, target, inCard);
+	}
+
+	/**
+	 * Shows several lists of the same things as one table: the things down, a list per column, a tick where they meet. A click on a column's name ticks or
+	 * clears it. The columns are settings of their own, saved under their own keys and found by their own names: add them to the feature as well; they
+	 * have no rows then.
+	 *
+	 * @param label   the quiet text over the things' names, such as "Tick what you want"
+	 * @param rowRgb  the names' colors (0xRRGGBB), one per thing, or empty for the text's color
+	 * @param columns lists with the same things in the same order
+	 * @return the row, which has no value of its own
+	 */
+	public static AddonSetting<Void> table(String key, Component label, int[] rowRgb, List<MultiToggle> columns) {
+		return Backend.get().rows().table(key, label, rowRgb, columns);
 	}
 
 	/** Asks a question in the open settings sheet, under the row whose button was clicked; nothing changes before the player confirms. */

@@ -18,7 +18,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 /**
  * A key as a button showing its key combination ("Tab + R"). Clicking it listens: the keys and buttons held, let go, become the new combination (up to
- * three; the last one pressed is the trigger, a wheel turn ends it). Esc, Backspace or Delete first removes the key (it shows "None"), a left click cancels; a right-click on the button removes it at any time. A conflict colors the name: red when another key of the mod would act too, amber when the game or
+ * three; the last one pressed is the trigger, a wheel turn ends it). Mouse buttons count as keys, but for the left and the right click (the game's attack and use). Esc, Backspace or Delete first removes the key (it shows "None"), a left click cancels; a right-click on the button removes it at any time. A conflict colors the name: red when another key of the mod would act too, amber when the game or
  * another mod uses the key.
  */
 public final class KeyControl extends Control {
@@ -105,7 +105,8 @@ public final class KeyControl extends Control {
 		ui.textCentered(ui.fit(name, width - 8), x + width / 2, y + height / 2, color);
 	}
 
-	public boolean listening() {
+	@Override
+	public boolean listensForKey() {
 		return recorder.recording();
 	}
 
@@ -123,8 +124,8 @@ public final class KeyControl extends Control {
 			return true;
 		}
 		if (recorder.recording()) {
-			if (button == ScreenInput.LEFT) {
-				// a left click cancels; left click is the game's attack and mining button
+			if (button == ScreenInput.LEFT || button == ScreenInput.RIGHT) {
+				// a left or right click elsewhere cancels: they are the game's attack and use, never bound
 				recorder.stop();
 				return contains(mouseX, mouseY);
 			}

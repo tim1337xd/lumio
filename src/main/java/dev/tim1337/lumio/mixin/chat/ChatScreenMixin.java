@@ -1,6 +1,8 @@
 package dev.tim1337.lumio.mixin.chat;
 
+import dev.tim1337.lumio.api.experimental.util.ChatClicks;
 import dev.tim1337.lumio.api.experimental.util.ScreenInput;
+import dev.tim1337.lumio.features.visual.screen.chat.ChatEmptyClick;
 import dev.tim1337.lumio.ModFeatures;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -8,6 +10,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
@@ -33,6 +36,9 @@ public abstract class ChatScreenMixin extends Screen {
 	protected EditBox input;
 	@Shadow
 	private CommandSuggestions commandSuggestions;
+	/** Whether the click being handled closes something of the chat's, or takes the keyboard from its search; asked before they do. */
+	@Unique
+	private boolean lumio$clickCloses;
 
 	protected ChatScreenMixin(Component title) {
 		super(title);
@@ -76,8 +82,27 @@ public abstract class ChatScreenMixin extends Screen {
 
 	@Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
 	private void lumio$click(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
+		lumio$clickCloses = ModFeatures.CHAT.clickCloses();
 		if (ModFeatures.CHAT.pressScrollBar(event.x(), event.y(), ScreenInput.button(event), height) || ModFeatures.CHAT.clickTabs(event.x(), event.y(), ScreenInput.button(event)) || ModFeatures.CHAT.clickLine(event.x(), event.y(), ScreenInput.button(event), input)
 			|| ModFeatures.CHAT.copyAt(event.x(), event.y(), ScreenInput.button(event))) {
+			cir.setReturnValue(true);
+		}
+	}
+
+	/**
+	 * A click that nothing took (the game's own handling returned false: no link, suggestion or the input; Lumio's tabs, scroll bar and line buttons
+	 * return at HEAD) goes to the add-ons' {@link ChatClicks} listeners when it lies in the open chat's box. At RETURN, so every other use of the
+	 * click comes first and a click that did something is never offered. What none of them takes goes to the listeners for the whole screen, unless it
+	 * was on the input or the suggestions as drawn, or closed something of the chat's. The HUD panels and other controls that take clicks over the
+	 * chat do so before the screen hears of it (Fabric's allowMouseClick), so their clicks never come here.
+	 */
+	@Inject(method = "mouseClicked", at = @At("RETURN"), cancellable = true)
+	private void lumio$emptyClick(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
+		int button = ScreenInput.button(event);
+		boolean taken = cir.getReturnValueZ();
+		boolean heard = ChatEmptyClick.offer(taken, ModFeatures.CHAT.openChatBox(height), event.x(), event.y(), button);
+		boolean used = taken || heard || lumio$clickCloses || ModFeatures.CHAT.onInput(commandSuggestions, event.x(), event.y(), width, height);
+		if (heard || ChatEmptyClick.offerAnywhere(used, event.x(), event.y(), button)) {
 			cir.setReturnValue(true);
 		}
 	}

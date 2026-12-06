@@ -50,14 +50,6 @@ class ChatLayoutTest {
 	}
 
 	@Test
-	void thePanelStaysOnTheScreen() {
-		assertEquals(ChatLayout.SCREEN_MARGIN, ChatLayout.keepOnScreen(-500, PANEL, 960));
-		assertEquals(960 - ChatLayout.SCREEN_MARGIN - PANEL, ChatLayout.keepOnScreen(5000, PANEL, 960));
-		assertEquals(100, ChatLayout.keepOnScreen(100, PANEL, 960));
-		assertEquals(ChatLayout.SCREEN_MARGIN, ChatLayout.keepOnScreen(100, 2000, 960), "too large: its start stays in view");
-	}
-
-	@Test
 	void suggestionsOpenAboveIfTheyFitAndBelowOtherwise() {
 		assertEquals(500 - 1 - 120, ChatLayout.listTop(120, 500, 518, 540));
 		assertEquals(40 + 18 + 1, ChatLayout.listTop(120, 40, 58, 540), "no room above");
@@ -100,5 +92,19 @@ class ChatLayoutTest {
 		assertTrue(4 + ChatLayout.SUGGESTIONS_SIDE + width <= 213 - ChatLayout.SCREEN_MARGIN);
 		int left = ChatLayout.suggestionsLeft(15, width, 4, 300, 213);
 		assertTrue(left >= 4 + ChatLayout.SUGGESTIONS_SIDE && left + width <= 213 - ChatLayout.SCREEN_MARGIN);
+	}
+
+	@Test
+	void theGameNeverWrapsWiderThanTheRoom() {
+		// the case the chat test found: text size 0.5 and a room of 333 wrapped rows at 334
+		assertEquals(166, ChatLayout.gameWidth(333, 0.5));
+		for (float scale : new float[] {0.5f, 0.7f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f}) {
+			for (int wrap = 40; wrap <= 1000; wrap++) {
+				int width = ChatLayout.gameWidth(wrap, scale);
+				int wrapped = (int) Math.floor(width / (double) scale);
+				assertTrue(wrapped <= wrap, "never past the room: " + wrap + " at " + scale);
+				assertTrue(wrapped >= wrap - Math.ceil(1 / scale), "and never much less: " + wrap + " at " + scale);
+			}
+		}
 	}
 }

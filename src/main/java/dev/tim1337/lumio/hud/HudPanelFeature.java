@@ -1,8 +1,10 @@
 package dev.tim1337.lumio.hud;
 
+import dev.tim1337.lumio.api.experimental.util.DrawBalance;
+import dev.tim1337.lumio.api.experimental.util.FeatureGuard;
+import dev.tim1337.lumio.render.PlainVeil;
 import dev.tim1337.lumio.render.WorldBackdrop;
 import dev.tim1337.lumio.ModFeatures;
-import dev.tim1337.lumio.mixin.accessor.AbstractContainerScreenAccessor;
 import dev.tim1337.lumio.api.draw.Canvas;
 import dev.tim1337.lumio.api.experimental.draw.PanelKit;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
@@ -30,6 +32,7 @@ import dev.tim1337.lumio.ui.MacScreen;
 import dev.tim1337.lumio.api.experimental.draw.Radius;
 import dev.tim1337.lumio.ui.PagePreview;
 import dev.tim1337.lumio.ui.PanelDepth;
+import dev.tim1337.lumio.ui.PanelStyle;
 import dev.tim1337.lumio.ui.PanelTheme;
 import dev.tim1337.lumio.ui.Ui;
 import dev.tim1337.lumio.ui.WidthSnap;
@@ -39,8 +42,6 @@ import com.google.gson.JsonObject;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.Item;
@@ -80,9 +81,12 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 	/** Shared default width of the SkyBlock cards (profit, commissions, pity, pests, visitors, farming), so they line up when stacked. */
 	protected static final int SKYBLOCK_WIDTH = 200;
 
-	/** Whether the panel draws its glass background; when off, only the content is drawn over the game. Only panels that offer it show the switch. */
-	protected final BooleanSetting background = add(new BooleanSetting("background", Component.literal("Background"), true), "Panel");
-		// below the background switch: the glow disappears with the background, and the background switch stays under the mouse to turn it back on
+	/**
+	 * The panel's style: as set for all panels, or glass or Plain for this one (2026-11-29). It replaced the Background switch; a panel saved with the
+	 * background off became Plain ({@link PlainMigration}).
+	 */
+	protected final EnumSetting<PanelStyle.Own> panelStyle = add(new EnumSetting<>("panel_style", Component.literal("Style"), PanelStyle.Own.FOLLOW,
+		PanelStyle.Own::displayName, EnumSetting.Style.SEGMENTED), "Panel");
 	protected final BooleanSetting glow = add(new BooleanSetting("glow", Component.literal("Glow"), false), "Panel");
 	/** Whether the glow is the soft one. */
 	private final BooleanSetting glowSoft = add(new BooleanSetting("glow_soft", Component.literal("Soft glow"), false), "Panel");
@@ -99,9 +103,6 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 	/** How this panel shows while a menu with slots is open: as the HUD's setting says, or always, or never. */
 	private final EnumSetting<HudInMenus.Own> inMenus = add(new EnumSetting<>("in_menus", Component.literal("In menus"), HudInMenus.Own.FOLLOW,
 		value -> Component.literal(value.label()), EnumSetting.Style.DROPDOWN), "Panel");
-	/** Whether the panel shows the background switch: all panels do, except elements without a panel of their own. */
-	private boolean offersNoBackground = true;
-
 	/** Cached icon stacks for panel headers: creating a new stack every frame was measurable overhead. */
 	private static final Map<Item, ItemStack> ICONS = new IdentityHashMap<>();
 
@@ -116,8 +117,8 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 		return Set.of("Panel");
 	}
 
+	/** Kept for the add-ons: every panel can be Plain now, so there is nothing left to offer. */
 	protected void offerNoBackground() {
-		offersNoBackground = true;
 	}
 
 	/** For a panel whose background is its only surface: without the background its glow and depth rows have nothing to act on. */
@@ -132,9 +133,20 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 		anchorY.reset();
 	}
 
-	/** @return whether the glass background is drawn */
+	/** @return whether the glass background is drawn: always but in the Plain style */
 	protected boolean hasBackground() {
-		return !offersNoBackground || background.get();
+		return !plain();
+	}
+
+	/** @return whether the panel is drawn in the Plain style: its own choice, or the style set for all panels */
+	public boolean plain() {
+		PanelStyle global = ModFeatures.MENU == null ? PanelStyle.GLASS : ModFeatures.MENU.hudPanelStyle();
+		return panelStyle.get().resolve(global) == PanelStyle.PLAIN;
+	}
+
+	@Override
+	public boolean ownPlain() {
+		return panelStyle.get() == PanelStyle.Own.PLAIN;
 	}
 
 	/** Corner radius of the glass when it was last drawn, in panel pixels. */
@@ -143,13 +155,22 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 	private final FloatSetting x;
 	private final FloatSetting y;
 
+	/** The default places on a medium and a small screen; null where the one for a large screen holds too. */
+	private Place mediumPlace;
+	private Place smallPlace;
+
+	/** A default place: the anchors across and down ({@link HudAnchors}), the distances from them, in GUI pixels, and the size there; 0 for the usual one. */
+	private record Place(int across, int down, float x, float y, float size) {
+	}
+
+	/** Where presets that ship with the mod put the panel, with their size: such a place is nobody's choice either. */
+	private final List<Place> presetPlaces = new ArrayList<>();
+	/** Whether the player set the size themselves, for a panel with another default size on small screens: the usual size can be their choice too. Null for others. */
+	private BooleanSetting sizeChosen;
+	/** Saved before {@link #sizeChosen} was: settled once everything is loaded. */
+	private boolean sizeUnsaid;
+
 	private int[] bounds = {0, 0, 0, 0};
-	/** The bounds where the player placed it, before the auto-fit moved it ({@link HudAutoFit}). */
-	private final int[] naturalBounds = {0, 0, 0, 0};
-	/** How far the auto-fit moves the panel now, in GUI units, and how much it shrinks it (1: not at all); never saved. */
-	private float fitShiftX;
-	private float fitShiftY;
-	private float autoFit = 1f;
 	/** The parts a click in the HUD editor switches, as drawn this frame. */
 	private final HudParts parts = new HudParts();
 	private final Eased shownScale = new Eased();
@@ -165,7 +186,7 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 		anchorY = add(new FloatSetting("anchor_y", Component.literal("Placed from down"), fromBottom ? END : START, START, END, 0), "Panel");
 		look.followAccent(accent, () -> ModFeatures.MENU.hudAccent());
 		look.follow(scale, () -> ModFeatures.MENU.hudSize());
-		look.follow(background, () -> ModFeatures.MENU.hudBackground());
+		look.follow(panelStyle, () -> PanelStyle.Own.FOLLOW);
 		look.follow(glow, () -> ModFeatures.MENU.hudGlow());
 		look.follow(glowSoft, () -> ModFeatures.MENU.hudGlowSoft(), () -> ModFeatures.MENU.hudGlow());
 		look.follow(panelTheme, () -> PanelTheme.HUD);
@@ -177,9 +198,150 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 		anchorX.visibleWhen(() -> false);
 		anchorY.visibleWhen(() -> false);
 		seeThrough.visibleWhen(this::hasBackground);
-		background.visibleWhen(() -> offersNoBackground);
 		// the glow surrounds the panel, so there is none without a background
 		glow.visibleWhen(this::hasBackground);
+	}
+
+	/**
+	 * Gives the panel another default place on screens of a size, for a panel whose usual one covers the hotbar or leaves the screen there. It holds
+	 * as long as nobody moved the panel; a place the player chose is the same on every screen.
+	 *
+	 * @param fromBottom whether the place is measured from the bottom of the screen
+	 */
+	public final void defaultPlaceOn(ScreenRoom room, Anchor anchor, boolean fromBottom, float placeX, float placeY) {
+		defaultPlaceOn(room, anchor, fromBottom, placeX, placeY, 0f);
+	}
+
+	/**
+	 * The same with another default size on such a screen. The size holds as long as nobody set one, for this panel or for all; the place as long as
+	 * nobody moved the panel.
+	 */
+	public final void defaultPlaceOn(ScreenRoom room, Anchor anchor, boolean fromBottom, float placeX, float placeY, float size) {
+		Place place = new Place(anchor.ordinal(), fromBottom ? END : START, placeX, placeY, size);
+		if (size > 0f && sizeChosen == null) {
+			offerSmallSize();
+		}
+		switch (room) {
+			case MEDIUM -> mediumPlace = place;
+			case SMALL -> smallPlace = place;
+			case LARGE -> throw new IllegalArgumentException("the place on a large screen is the panel's own");
+		}
+	}
+
+	private void offerSmallSize() {
+		sizeChosen = add(new BooleanSetting("size_chosen", Component.literal("Size chosen"), false), "Panel");
+		sizeChosen.visibleWhen(() -> false);
+		sizeChosen.hideFromRecent();
+		// with the theme a size was set if one was set for all panels
+		look.follow(sizeChosen, () -> !isUsual(ModFeatures.MENU.hudSize()), () -> !sizeUnsaid);
+		look.whenSettled(this::settleSize);
+		scale.whenSet(() -> {
+			if (!PanelLook.isLoading()) {
+				sizeChosen.setQuietly(true);
+			}
+			look.edited();
+		});
+		scale.setDescription(() -> ownSize() > 0f ? Math.round(ownSize() * 100f) + "% on this screen until you set it" : null);
+	}
+
+	/** Adds a place and size one of the mod's presets gives the panel: whoever has exactly these did not choose them. */
+	public final void presetPlace(float across, float down, float placeX, float placeY, float size) {
+		presetPlaces.add(new Place(Math.round(across), Math.round(down), placeX, placeY, size));
+	}
+
+	/** @return the preset's place the panel has, or null */
+	private Place placeOfPreset() {
+		for (int i = 0; i < presetPlaces.size(); i++) {
+			Place place = presetPlaces.get(i);
+			if (x.get() == place.x() && y.get() == place.y() && Math.round(anchorX.get()) == place.across() && Math.round(anchorY.get()) == place.down()) {
+				return place;
+			}
+		}
+		return null;
+	}
+
+	/** @return the default of the screen's size, place and size, or null on a large screen and for a panel without one */
+	private Place screenPlace() {
+		if (mediumPlace == null && smallPlace == null) {
+			return null;
+		}
+		return switch (ScreenRoom.of(lastGuiWidth, lastGuiHeight)) {
+			case LARGE -> null;
+			case MEDIUM -> mediumPlace;
+			case SMALL -> smallPlace;
+		};
+	}
+
+	/** @return the default place of the screen's size, or null where the settings hold: on a large screen, and once the player moved the panel */
+	private Place ownPlace() {
+		Place place = screenPlace();
+		boolean unmoved = place != null && (x.isDefault() && y.isDefault() && anchorX.isDefault() && anchorY.isDefault() || placeOfPreset() != null);
+		return unmoved ? place : null;
+	}
+
+	/** @return the default size of the screen's size, or 0 where the settings hold: on a large screen, and once the player set a size, here or for all panels */
+	private float ownSize() {
+		Place place = screenPlace();
+		if (place == null || place.size() <= 0f || sizeChosen.get()) {
+			return 0f;
+		}
+		return isUsual(scale.get()) || !look.themed() && isPresetSize() ? place.size() : 0f;
+	}
+
+	private boolean isPresetSize() {
+		for (int i = 0; i < presetPlaces.size(); i++) {
+			if (presetPlaces.get(i).size() == scale.get()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** @return whether a size is the usual one, as it is shown: the shipped HUD theme's is a hair under 100 % */
+	private static boolean isUsual(float size) {
+		return Math.round(size * 100f) == 100;
+	}
+
+	/**
+	 * Once everything is loaded, for a size without the word on who set it: a preset's is nobody's while the panel is at the preset's place, the usual
+	 * one while it is the usual one for all panels too; any other was the player's choice.
+	 */
+	private void settleSize() {
+		if (!sizeUnsaid) {
+			return;
+		}
+		sizeUnsaid = false;
+		boolean usualForAll = isUsual(ModFeatures.MENU.hudSize());
+		Place preset = placeOfPreset();
+		boolean untouched = look.themed() ? usualForAll : isUsual(scale.get()) && usualForAll || preset != null && preset.size() == scale.get();
+		sizeChosen.setQuietly(!untouched);
+	}
+
+	/** Before the player's change to the place: it goes on from where the panel is seen, so that place becomes the settings'. */
+	private void takeOwnPlace() {
+		Place place = ownPlace();
+		if (place != null) {
+			anchorX.set((float) place.across());
+			anchorY.set((float) place.down());
+			x.set(place.x());
+			y.set(place.y());
+		}
+	}
+
+	private float placeX() {
+		Place place = ownPlace();
+		return place == null ? x.get() : place.x();
+	}
+
+	private float placeY() {
+		Place place = ownPlace();
+		return place == null ? y.get() : place.y();
+	}
+
+	/** The screen the panel is placed on, in GUI pixels. */
+	final void onScreen(int guiWidth, int guiHeight) {
+		lastGuiWidth = guiWidth;
+		lastGuiHeight = guiHeight;
 	}
 
 	protected abstract int panelWidth();
@@ -194,14 +356,12 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 	}
 
 	/**
-	 * @return a factor applied to the scale, so panels with large content still fit on the screen: a panel wider than 90 % of the screen or taller
-	 *         than 45 % of it (a tall card at a large GUI scale in a small window) shrinks until it fits, never grows, and goes back to its own size
-	 *         when there is room again
+	 * @return a factor applied to the size the player set: 1 for every panel, since a panel's size is the player's alone, whatever it covers or
+	 *         reaches past. Only the player list, an overlay that shows while its key is held, has its own.
 	 */
 	protected float fit(int width, int height, int guiWidth, int guiHeight, float scale) {
-		return HudFit.shrink(width * scale, height * scale, guiWidth, guiHeight, HudFit.PANEL_WIDTH_SHARE, HudFit.PANEL_HEIGHT_SHARE);
+		return 1f;
 	}
-
 
 	/**
 	 * @return 0, or for a panel of variable width the width it is anchored for: on the right half of the screen the panel then keeps its right edge
@@ -304,7 +464,8 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 			}
 			float factor = Mth.clamp(wanted / SKYBLOCK_WIDTH, cardWidthSetting.min(), cardWidthSetting.max());
 			cardWidthSetting.set(Math.round(factor * 100f) / 100f);
-			keepEdge(right, cardWidth() * s);
+			// a panel wider than the width set (its rows need more in the Minecraft font) keeps its other edge too
+			keepEdge(right, Math.max(cardWidth(), panelWidth()) * s);
 			return WidthSnap.label(cardWidth());
 		}
 		if (!free) {
@@ -325,6 +486,7 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 
 	/** Places the panel so the edge that is not dragged stays where it was, whichever screen edge the panel is placed from. */
 	private void keepEdge(boolean right, float drawnWidth) {
+		takeOwnPlace();
 		float left = right ? fixedEdge : fixedEdge - drawnWidth;
 		float value = switch (across()) {
 			case START -> left;
@@ -352,8 +514,12 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 
 	/** @return the height of a card line: the base height adjusted by the line spacing setting */
 	protected int line(int base) {
-		return cardHeightSetting == null ? base : Math.round(base * cardHeightSetting.get());
+		float spacing = (cardHeightSetting == null ? 1f : cardHeightSetting.get()) * (plain() ? PLAIN_SPACING : 1f);
+		return Math.round(base * spacing);
 	}
+
+	/** Rows of a Plain panel sit this much closer than on glass: with no surface around them they need less air. */
+	private static final float PLAIN_SPACING = 0.9f;
 
 	/** @return whether the panel should be shown right now, when not being edited */
 	protected boolean shown(Minecraft client) {
@@ -375,7 +541,7 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 		return 0xFF000000 | accent.get();
 	}
 
-	/** The size the panel was last drawn at, including its fit to the screen. */
+	/** The size the panel was last drawn at, while it eases to a new one too. */
 	private float drawnScale = 1f;
 
 	/** @return the size the panel was last drawn at */
@@ -463,9 +629,67 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 		}
 	}
 
+	/**
+	 * @return the left edge of the panel at a drawn width: only what the player set decides, from the anchor it is placed at. What else is there and
+	 *         where the screen ends never move it.
+	 */
+	final float placedLeft(float drawnWidth, float s, int guiWidth) {
+		float offset = placeX();
+		if (across() == START && edgeWidth() > 0f && offset + edgeWidth() * s / 2f > guiWidth / 2f) {
+			return offset + edgeWidth() * s - drawnWidth;
+		}
+		return HudAnchors.start(across(), offset, drawnWidth, guiWidth);
+	}
+
+	/** @return the top edge of the panel at a drawn height, as {@link #placedLeft} */
+	final float placedTop(float drawnHeight, int guiHeight) {
+		return HudAnchors.start(down(), placeY(), drawnHeight, guiHeight);
+	}
+
+	/** Shared with the tick that feeds the panel: when that fails, the panel is gone too. */
+	private final FeatureGuard guard = FeatureGuard.of(id());
+	private final DrawBalance before = new DrawBalance();
+	private boolean drawFailed;
+
+	/** @return whether the panel failed and is off until the game is started again; its setting stays as the player has it */
+	public final boolean failed() {
+		return drawFailed || guard.off();
+	}
+
+	/** Draws the panel, on the HUD or over a menu; one that fails is off for the session, and the rest of the frame is drawn as without it. */
 	public void render(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+		if (!isEnabled()) {
+			return;
+		}
+		if (failed()) {
+			gone();
+			return;
+		}
+		before.save(graphics);
+		try {
+			renderPanel(graphics, deltaTracker);
+		} catch (RuntimeException e) {
+			before.restore(graphics);
+			drawFailed = guard.drawFailed(e);
+			gone();
+		}
+	}
+
+	/** Not there: it takes no place and no click either. */
+	private void gone() {
+		hiddenNow = true;
+		if (bounds[2] != 0) {
+			bounds = new int[]{bounds[0], bounds[1], 0, 0};
+		}
+	}
+
+	private void renderPanel(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
 		Minecraft client = Minecraft.getInstance();
-		if (!isEnabled() || client.level == null || client.player == null) {
+		if (client.level == null || client.player == null) {
+			return;
+		}
+		// one used in menus is drawn above the screen's dim and blur instead, while a screen is open
+		if (ScreenLift.waitsForScreen(client, usedInMenus())) {
 			return;
 		}
 		long now = System.nanoTime();
@@ -494,48 +718,27 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 		int h = panelHeight();
 		int guiWidth = graphics.guiWidth();
 		int guiHeight = graphics.guiHeight();
-		float eased = shownScale.follow(scale.get());
-		autoFit = fit(w, h, guiWidth, guiHeight, eased);
-		float s = eased * autoFit;
-		lastGuiWidth = guiWidth;
-		lastGuiHeight = guiHeight;
-		float left = switch (across()) {
-			case START -> edgeWidth() > 0f && x.get() + edgeWidth() * s / 2f > guiWidth / 2f ? x.get() + (edgeWidth() - w) * s : x.get();
-			case END -> guiWidth - x.get() - w * s;
-			default -> guiWidth / 2f + x.get() - w * s / 2f;
-		};
-		float top = switch (down()) {
-			case START -> y.get();
-			case END -> guiHeight - y.get() - h * s;
-			default -> guiHeight / 2f + y.get() - h * s / 2f;
-		};
+		onScreen(guiWidth, guiHeight);
+		float eased = shownScale.follow(hudScale());
+		float s = eased * fit(w, h, guiWidth, guiHeight, eased);
+		float left = placedLeft(w * s, s, guiWidth);
+		float top = placedTop(h * s, guiHeight);
 		float dockBottom = dockedBottom(guiWidth, guiHeight);
 		if (!Float.isNaN(dockBottom)) {
 			// docked to the stack above the hotbar: centered on it, offset across by the place setting
 			left = dockedCenterX(guiWidth, guiHeight) + x.get() - w * s / 2f;
 			top = dockBottom - h * s;
 		}
-		naturalBounds[0] = Math.round(left);
-		naturalBounds[1] = Math.round(top);
-		naturalBounds[2] = Math.round(w * s);
-		naturalBounds[3] = Math.round(h * s);
-		// the auto-fit's move, except while the player has the panel in hand in the editor: it is shown where they put it
-		if (!HudEditScreen.isSelected(this)) {
-			left += fitShiftX;
-			top += fitShiftY;
-		}
 		bounds = new int[]{Math.round(left), Math.round(top), Math.round(w * s), Math.round(h * s)};
 		// behind a menu with slots: dimmed, as it is, or not at all, as the HUD's setting and the panel's own say
 		HudInMenus.Look menuLook = editing ? HudInMenus.Look.NORMAL : menuLook(client);
-		float menuOpacity = menuLook == HudInMenus.Look.NORMAL && menuWindow == null ? 1f
-			: HudInMenus.opacity(menuLook, ModFeatures.MENU.hudMenuDim(), HudInMenus.covered(bounds, menuWindow, MENU_AREAS));
-		if (menuWatch && menuWindow != null && !editing) {
+		float menuOpacity = menuLook == HudInMenus.Look.NORMAL && HudMenuCover.window() == null ? 1f
+			: HudInMenus.opacity(menuLook, ModFeatures.MENU.hudMenuDim(), HudMenuCover.covered(bounds));
+		if (menuWatch && HudMenuCover.window() != null && !editing) {
 			(menuOpacity <= 0f ? MENU_HIDDEN : menuOpacity < HudInMenus.opacity(menuLook, ModFeatures.MENU.hudMenuDim(), 0f) ? MENU_FADED : MENU_SHOWN).add(id());
 		}
 		if (menuOpacity <= 0f) {
-			// not there: it takes no place and no click either
-			hiddenNow = true;
-			bounds = new int[]{bounds[0], bounds[1], 0, 0};
+			gone();
 			return;
 		}
 		drawnScale = s;
@@ -555,18 +758,39 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 			pose.translate(left, top);
 			Ui.setAlpha(alphaBefore * menuOpacity * chatKept);
 			pose.scale(s, s);
+			boolean plainNow = plain();
+			boolean screenUp = plainNow && !editing && client.gui.screen() != null;
+			if (plainNow) {
+				// over a menu a lifted panel is faded while the mouse is elsewhere: there is no glass to dim
+				Ui.setAlpha(Ui.alpha() * (screenUp && usedInMenusNow() ? Mth.lerp(lift, PLAIN_DIMMED, 1f) : 1f));
+				PlainVeil.begin(graphics, this, PlainVeil.strength(this, bounds, ModFeatures.MENU.hudPlainBacking()), Ui.alpha());
+			}
+			float clear = screenUp ? plainHover(client) : 0f;
+			if (screenUp) {
+				// a panel without a body shows where it is while a screen is open: a thin faint outline with a very light fill
+				ui.rounded(-BOUNDS_PAD, -BOUNDS_PAD, w + 2 * BOUNDS_PAD, h + 2 * BOUNDS_PAD, BOUNDS_RADIUS, Ui.withOpacity(0xFFFFFFFF, Mth.lerp(clear, 0.03f, 0.07f)));
+			}
 			drawPanel(ui, graphics, client);
+			PlainVeil.end();
+			if (screenUp) {
+				ui.ring(-BOUNDS_PAD, -BOUNDS_PAD, w + 2 * BOUNDS_PAD, h + 2 * BOUNDS_PAD, BOUNDS_RADIUS, 1, Ui.withOpacity(0xFFFFFFFF, Mth.lerp(clear, 0.2f, 0.7f)));
+			}
+			if (plainNow) {
+				// no dark box over a panel without a body: fainter instead
+				menuShade = 0f;
+			}
 			if (menuShade > 0f) {
 				// darker too, not only fainter: a shade over the panel's box
 				Ui.setAlpha(alphaBefore);
 				ui.rounded(0, 0, w, h, MENU_SHADE_RADIUS, Ui.withOpacity(0xFF000000, menuShade));
 			}
-			if (chatKept < 1f) {
+			if (chatKept < 1f && !plainNow) {
 				Ui.setAlpha(alphaBefore);
 				ui.rounded(0, 0, w, h, MENU_SHADE_RADIUS, Ui.withOpacity(0xFF000000, HudUnderChat.shade(chatKept)));
 			}
 		} finally {
 			// always restore the render state, so an exception in here cannot break the rest of the screen
+			PlainVeil.end();
 			Ui.setAlpha(alphaBefore);
 			pose.popMatrix();
 			Ui.setZoom(1f);
@@ -574,18 +798,26 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 		}
 	}
 
+	/** How far the bounds of a Plain panel are shown and clicked past its box, their corners, and how faint a lifted one is without the mouse. */
+	public static final int BOUNDS_PAD = 3;
+	private static final float BOUNDS_RADIUS = 5f;
+	private static final float PLAIN_DIMMED = 0.5f;
+
+	/** @return 1 while the mouse is over the panel's bounds (with their few pixels more), else 0; for a lifted panel its fade */
+	private float plainHover(Minecraft client) {
+		if (usedInMenusNow()) {
+			return lift;
+		}
+		double mouseX = client.mouseHandler.xpos() * client.getWindow().getGuiScaledWidth() / Math.max(1, client.getWindow().getScreenWidth());
+		double mouseY = client.mouseHandler.ypos() * client.getWindow().getGuiScaledHeight() / Math.max(1, client.getWindow().getScreenHeight());
+		return mouseX >= bounds[0] - BOUNDS_PAD && mouseY >= bounds[1] - BOUNDS_PAD && mouseX < bounds[0] + bounds[2] + BOUNDS_PAD
+			&& mouseY < bounds[1] + bounds[3] + BOUNDS_PAD ? 1f : 0f;
+	}
+
 	/** The corners of the shade over a dimmed panel. */
 	private static final float MENU_SHADE_RADIUS = 6f;
 	/** How far the panel is dimmed under the open chat. */
 	private final HudUnderChat.Fade underChat = new HudUnderChat.Fade();
-	/** The window of the menu with slots that is open (x, y, width, height), or null without one. */
-	private static int[] menuWindow;
-	private static boolean menuOpen;
-	private static final int[] MENU_WINDOW = new int[4];
-	/** The places of the add-ons' menu overlays (inventory buttons, a chest's profit panel), collected at most once per this long. */
-	private static final java.util.List<int[]> MENU_AREAS = new ArrayList<>();
-	private static final long MENU_AREAS_NANOS = 4_000_000L;
-	private static long menuAreasAt;
 	/** For the tests, while they watch: the panels drawn behind a menu as set, those faded more because they lie partly under it, and those not drawn. */
 	public static volatile boolean menuWatch;
 	public static final java.util.Set<String> MENU_SHOWN = new java.util.TreeSet<>();
@@ -600,57 +832,28 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 		return false;
 	}
 
-	/**
-	 * @return the share of a HUD element's box that lies under the open menu's window or one of the add-ons' overlays on it, from 0 to 1; 0
-	 *         without a menu with slots. For the elements that are no panels (the info bar), which step back like the panels do.
-	 */
-	public static float coveredByMenu(Minecraft client, int[] box) {
-		if (box == null || !(client.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
-			return 0f;
-		}
-		return HudInMenus.covered(box, window(screen), MENU_AREAS);
-	}
+	/** Over a screen: how whole the panel is (1 while the mouse is over it, 0 dimmed), and when that was last stepped ({@link ScreenLift}). */
+	float lift;
+	long liftedAt;
 
-	/** @return the open menu's window; the add-ons' own overlays on it are looked up once per frame for all elements */
-	private static int[] window(Screen screen) {
-		AbstractContainerScreenAccessor window = (AbstractContainerScreenAccessor) screen;
-		MENU_WINDOW[0] = window.lumio$left();
-		MENU_WINDOW[1] = window.lumio$top();
-		MENU_WINDOW[2] = window.lumio$width();
-		MENU_WINDOW[3] = window.lumio$height();
-		if (dev.tim1337.lumio.api.experimental.util.HudCover.replaced(screen)) {
-			// an overlay stands in the window's place: the window is not on the screen and covers nothing
-			MENU_WINDOW[2] = 0;
-			MENU_WINDOW[3] = 0;
-		}
-		long now = System.nanoTime();
-		if (now - menuAreasAt > MENU_AREAS_NANOS) {
-			menuAreasAt = now;
-			MENU_AREAS.clear();
-			dev.tim1337.lumio.api.experimental.util.HudCover.areas(MENU_AREAS);
-		}
-		return MENU_WINDOW;
+	/** @return whether the panel is used in menus now: drawn above a screen's dim and blur ({@link ScreenLift}) */
+	final boolean usedInMenusNow() {
+		return isEnabled() && usedInMenus();
 	}
 
 	private HudInMenus.Look menuLook(Minecraft client) {
-		Screen screen = client.gui.screen();
-		menuOpen = screen instanceof AbstractContainerScreen<?>;
-		menuWindow = null;
-		if (!menuOpen) {
-			MENU_AREAS.clear();
-		}
-		if (menuOpen) {
-			menuWindow = window(screen);
-		}
+		boolean menuOpen = HudMenuCover.read(client.gui.screen());
 		return HudInMenus.look(ModFeatures.MENU.hudInMenus(), inMenus.get(), menuOpen, usedInMenus());
 	}
 
 	/** Everything drawn from here on has this panel's own look: its theme, depth, glow and transparency, and never the menu's, also outside of the HUD pass. */
 	public final void enterLook() {
-		HudStyle.setPanelTheme(panelTheme.get().themeOrHud());
+		// its own theme, else the HUD's; set to Glass while the HUD theme is Plain, the glass theme set before Plain
+		HudStyle.setPanelTheme(panelTheme.get().theme() != null || ModFeatures.MENU == null ? panelTheme.get().theme() : ModFeatures.MENU.hudThemeFor(plain()));
 		HudStyle.setPanelDepth(panelDepth.get().depth());
 		HudStyle.setPanelGlow(glowSoft.get() ? PanelLook.SOFT_GLOW : 1f);
 		HudStyle.setPanelSurface(glow.get(), seeThrough.get());
+		HudStyle.setPanelPlain(plain());
 	}
 
 	public static void leaveLook() {
@@ -658,11 +861,19 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 		HudStyle.setPanelDepth(null);
 		HudStyle.setPanelGlow(1f);
 		HudStyle.setPanelSurface(null, 0f);
+		HudStyle.setPanelPlain(false);
 	}
 
 	// ------------------------------------------------------------------------------------------------ the panel's look
 
 	private ActionRowSetting lookRow;
+	/** The group the Look row stands in. */
+	private String lookGroup = PanelLook.ROW_GROUP;
+
+	/** Puts the Look row at the end of one of the panel's own groups. */
+	protected final void lookIn(String group) {
+		lookGroup = group;
+	}
 	private SettingsView lookView;
 	/** The settings the Look sheet holds, which leave the panel's page. */
 	private List<Setting<?>> lookSettings;
@@ -671,21 +882,22 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 	private ActionRowSetting lookRow() {
 		if (lookRow == null) {
 			lookRow = look.row(() -> MacScreen.openSubPage(lookView()));
+			lookRow.setSection(lookGroup);
 		}
 		return lookRow;
 	}
 
 	private List<Setting<?>> lookSettings() {
 		if (lookSettings == null) {
-			List<Setting<?>> list = new ArrayList<>(List.of(lookMode, panelTheme, accent, background, seeThrough, glowRow, glow, glowSoft, panelDepth, scale, inMenus));
+			List<Setting<?>> list = new ArrayList<>(List.of(lookMode, panelStyle, panelTheme, accent, seeThrough, glowRow, glow, glowSoft, panelDepth, scale, inMenus));
 			if (cardWidthSetting != null) {
 				list.addAll(List.of(cardWidthSetting, cardHeightSetting, spacingRow));
 			}
 			if (widthMode != null) {
 				list.addAll(List.of(widthMode, customWidth));
 			}
-			if (showTitle != null) {
-				list.addAll(List.of(showTitle, showStatus));
+			if (header.title() != null) {
+				list.addAll(List.of(header.title(), header.status()));
 			}
 			lookSettings = list;
 		}
@@ -696,7 +908,7 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 	private SettingsView lookView() {
 		if (lookView == null) {
 			List<SettingsView.Group> groups = new ArrayList<>();
-			groups.add(new SettingsView.Group("Theme", List.of(panelTheme, accent, background, seeThrough)));
+			groups.add(new SettingsView.Group("Theme", List.of(panelStyle, panelTheme, accent, seeThrough)));
 			groups.add(new SettingsView.Group("Glow and depth", List.of(glowRow, panelDepth)));
 			List<Setting<?>> size = new ArrayList<>(List.of(scale));
 			if (cardWidthSetting != null) {
@@ -706,8 +918,8 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 				size.addAll(List.of(widthMode, customWidth));
 			}
 			groups.add(new SettingsView.Group("Size and text", size));
-			if (showTitle != null) {
-				groups.add(new SettingsView.Group("Header", List.of(showTitle, showStatus)));
+			if (header.title() != null) {
+				groups.add(new SettingsView.Group("Header", List.of(header.title(), header.status())));
 			}
 			groups.add(new SettingsView.Group("HUD in menus", List.of(inMenus)));
 			ButtonSetting copy = new ButtonSetting("copy_look", Component.literal("Copy this look to the other panels"), Component.literal("Copy"), false, () -> {
@@ -776,7 +988,7 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 			if (w <= 0 || h <= 0) {
 				return;
 			}
-			float s = Math.min(scale.get(), Math.min((width - 2f * PREVIEW_MARGIN) / w, (height - 2f * PREVIEW_MARGIN) / h));
+			float s = Math.min(hudScale(), Math.min((width - 2f * PREVIEW_MARGIN) / w, (height - 2f * PREVIEW_MARGIN) / h));
 			Ui.setZoom(zoom * s);
 			Ui ui = new Ui(graphics, client.font, HudStyle.palette(), accentArgb(), 0f, false);
 			pose.translate(x + (width - w * s) / 2f, y + (height - h * s) / 2f);
@@ -799,6 +1011,13 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 	@Override
 	public void load(JsonObject json) {
 		PanelLook.loading(() -> super.load(json));
+		if (sizeChosen != null && json.has(scale.key()) && !json.has(sizeChosen.key())) {
+			sizeUnsaid = true;
+		}
+		if (PlainMigration.becomesPlain(json, PlainMigration.PANEL_BACKGROUND, panelStyle.key())) {
+			// the Background switch was off: the panel keeps its look as Plain, once
+			PanelLook.loading(() -> panelStyle.setQuietly(PanelStyle.Own.PLAIN));
+		}
 		if (!json.has(lookMode.key())) {
 			look.markUndecided();
 			if (json.has(glow.key()) && !json.has(glowSoft.key())) {
@@ -820,37 +1039,22 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 
 	// ------------------------------------------------------------------------------------------------ the panel family
 
-	/** The panel's modes (a rich and a simple look), chosen with picture tiles in its settings card and, in the HUD editor, in its header. */
-	private EnumSetting<?> modeSetting;
-	private String[] modeLabels = new String[0];
-	private float[][] modeBoxes = new float[0][];
-	/** Gives the panel modes; their names come from the setting's choices. */
-	protected final <E extends Enum<E>> void offerModes(Choice<E> setting) {
-		modeSetting = (EnumSetting<E>) setting;
-		List<E> choices = setting.choices();
-		modeLabels = new String[choices.size()];
-		modeBoxes = new float[choices.size()][4];
-		for (int i = 0; i < choices.size(); i++) {
-			modeLabels[i] = setting.nameOf(choices.get(i)).getString();
-		}
-	}
+	/** The family header: its Title and Status switches and the panel's modes, see {@link PanelHeader}. */
+	private final PanelHeader header = new PanelHeader(this);
 
-	/**
-	 * The family header's two parts, which can each be hidden: the icon tile with the panel's name (Title) and the quiet value on the right
-	 * (Status). Null for a panel without the header.
-	 */
-	private BooleanSetting showTitle;
-	private BooleanSetting showStatus;
-	private boolean withoutHeader;
+	/** Gives the panel modes (a rich and a simple look), chosen with picture tiles in its settings card and, in the HUD editor, in its header; their names come from the setting's choices. */
+	protected final <E extends Enum<E>> void offerModes(Choice<E> setting) {
+		header.offerModes(setting);
+	}
 
 	/** Marks a panel that draws no family header, so it has no Title and Status switches; call before {@link #offerHeader}. */
 	protected final void withoutHeader() {
-		withoutHeader = true;
+		header.none();
 	}
 
 	/** @return whether the family header row is there: with any of its parts shown, and always in the HUD editor (hidden parts faded there) */
 	protected final boolean headerShown() {
-		return showTitle == null || showTitle.get() || showStatus.get() || HudEditScreen.isOpen();
+		return header.shown();
 	}
 
 	/** @return where a family panel's content starts: under the header, or at the panel's top padding with the header hidden */
@@ -860,13 +1064,14 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 
 	/** Gives the panel the switches of the family header's two parts, which follow the HUD theme. */
 	protected final void offerHeader() {
-		if (withoutHeader || showTitle != null) {
+		if (!header.wantsSwitches()) {
 			return;
 		}
-		showTitle = add(new BooleanSetting("show_header_title", Component.literal("Title"), true), "Header");
-		showStatus = add(new BooleanSetting("show_header_status", Component.literal("Status"), true), "Header");
-		look.follow(showTitle, () -> ModFeatures.MENU.hudTitle());
-		look.follow(showStatus, () -> ModFeatures.MENU.hudStatus());
+		BooleanSetting title = add(new BooleanSetting("show_header_title", Component.literal("Title"), true), "Header");
+		BooleanSetting status = add(new BooleanSetting("show_header_status", Component.literal("Status"), true), "Header");
+		look.follow(title, () -> ModFeatures.MENU.hudTitle());
+		look.follow(status, () -> ModFeatures.MENU.hudStatus());
+		header.switches(title, status);
 	}
 
 	@Override
@@ -881,49 +1086,17 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 		return rows;
 	}
 
-	@Override
-	public String sectionOf(Setting<?> setting) {
-		return setting == lookRow ? PanelLook.ROW_GROUP : super.sectionOf(setting);
-	}
-
 	/**
 	 * Draws the family header (see {@link PanelKit#header}); on the panel selected in the HUD editor the mode switch takes the place of the value
 	 * on the right, and a click on a mode picks it. Never during normal play.
 	 */
 	protected final void familyHeader(Canvas ui, int width, String icon, int[] tile, String title, String meta, int metaColor, boolean dot) {
-		boolean modes = modeSetting != null && HudEditScreen.isSelected(this);
-		float room = modes ? PanelKit.modeSwitchWidth(ui, modeLabels) + 4f : 0f;
-		if (showTitle == null) {
-			PanelKit.header(ui, width, icon, tile, title, meta, metaColor, dot, room);
-		} else {
-			boolean editing = HudEditScreen.isOpen();
-			float before = Ui.alpha();
-			float right = width - PanelKit.PAD - room;
-			// each part keeps its place when the other is hidden; the title takes the whole row without the status
-			if (!modes && meta != null && !meta.isEmpty() && (showStatus.get() || editing)) {
-				Ui.setAlpha(before * HudParts.alpha(showStatus.get()));
-				float left = PanelKit.headerStatus(ui, right, meta, metaColor, dot);
-				Ui.setAlpha(before);
-				part("Status", showStatus, left, PanelKit.TOP, right - left, PanelKit.TILE);
-				if (showStatus.get()) {
-					right = left;
-				}
-			}
-			if (showTitle.get() || editing) {
-				Ui.setAlpha(before * HudParts.alpha(showTitle.get()));
-				float end = PanelKit.headerTitle(ui, icon, tile, title, right);
-				Ui.setAlpha(before);
-				part("Title", showTitle, PanelKit.PAD, PanelKit.TOP, end - PanelKit.PAD, PanelKit.TILE);
-			}
-		}
-		if (modes) {
-			PanelKit.modeSwitch(ui, width - PanelKit.PAD, modeLabels, modeSetting.get().ordinal(), modeBoxes);
-			for (int i = 0; i < modeLabels.length; i++) {
-				float[] box = modeBoxes[i];
-				parts.addChoice(modeLabels[i], modeSetting, i, bounds[0] + box[0] * drawnScale, bounds[1] + box[1] * drawnScale, box[2] * drawnScale,
-					box[3] * drawnScale);
-			}
-		}
+		header.draw(ui, width, icon, tile, title, meta, metaColor, dot);
+	}
+
+	/** Records one mode of the header's mode switch as a choice a click in the HUD editor picks, at a box in panel pixels. */
+	void modePart(String label, EnumSetting<?> setting, int index, float[] box) {
+		parts.addChoice(label, setting, index, bounds[0] + box[0] * drawnScale, bounds[1] + box[1] * drawnScale, box[2] * drawnScale, box[3] * drawnScale);
 	}
 
 	/** Seconds since the panel was last drawn, at most a tenth of a second, so a slow frame cannot make anything jump. */
@@ -985,66 +1158,32 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 		return bounds;
 	}
 
-	@Override
-	public int[] hudNaturalBounds() {
-		return naturalBounds;
-	}
-
-	/** @return along which edge the auto-fit may move the panel: the one it is anchored at; never while it is docked to the hotbar's stack */
-	@Override
-	public int hudFitAxis() {
-		return Float.isNaN(dockedBottom(lastGuiWidth, lastGuiHeight)) ? HudFit.along(across(), down()) : 0;
-	}
-
-	@Override
-	public void hudSetFitShift(float dx, float dy) {
-		fitShiftX = dx;
-		fitShiftY = dy;
-	}
-
-	@Override
-	public float hudAutoFit() {
-		return autoFit;
-	}
-
-	@Override
-	public boolean hudFitMoved() {
-		return Math.abs(fitShiftX) >= 1f || Math.abs(fitShiftY) >= 1f;
-	}
-
-	/** Saves the fitted place and size as the panel's own: from its anchor, at the size it is drawn now. */
-	@Override
-	public boolean hudApplyFit() {
-		if (autoFit >= HudFit.KEPT && !hudFitMoved()) {
-			return false;
-		}
-		float fitted = Mth.clamp(scale.get() * autoFit, scale.min(), scale.max());
-		scale.set(fitted);
-		x.set(Mth.clamp(HudAnchors.offset(across(), bounds[0], bounds[2], lastGuiWidth), x.min(), x.max()));
-		y.set(Mth.clamp(HudAnchors.offset(down(), bounds[1], bounds[3], lastGuiHeight), y.min(), y.max()));
-		fitShiftX = 0f;
-		fitShiftY = 0f;
-		return true;
-	}
-
 	private int across() {
-		return Math.round(anchorX.get());
+		Place place = ownPlace();
+		return place == null ? Math.round(anchorX.get()) : place.across();
 	}
 
 	private int down() {
-		return Math.round(anchorY.get());
+		Place place = ownPlace();
+		return place == null ? Math.round(anchorY.get()) : place.down();
 	}
 
 	@Override
 	public void hudLimitMove(int[] move) {
 		int acrossSign = across() == END ? -1 : 1;
 		int downSign = down() == END ? -1 : 1;
-		move[0] = Math.round((Mth.clamp(x.get() + acrossSign * move[0], x.min(), x.max()) - x.get()) * acrossSign);
-		move[1] = Math.round((Mth.clamp(y.get() + downSign * move[1], y.min(), y.max()) - y.get()) * downSign);
+		float fromX = placeX();
+		float fromY = placeY();
+		move[0] = Math.round((Mth.clamp(fromX + acrossSign * move[0], x.min(), x.max()) - fromX) * acrossSign);
+		move[1] = Math.round((Mth.clamp(fromY + downSign * move[1], y.min(), y.max()) - fromY) * downSign);
 	}
 
 	@Override
 	public void hudMove(int dx, int dy) {
+		if (dx == 0 && dy == 0) {
+			return;
+		}
+		takeOwnPlace();
 		x.set(Mth.clamp(x.get() + (across() == END ? -dx : dx), x.min(), x.max()));
 		y.set(Mth.clamp(y.get() + (down() == END ? -dy : dy), y.min(), y.max()));
 	}
@@ -1055,6 +1194,7 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 	 */
 	@Override
 	public void hudAnchorNearest() {
+		takeOwnPlace();
 		int[] box = bounds;
 		float width = lastGuiWidth;
 		float height = lastGuiHeight;
@@ -1081,11 +1221,13 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 
 	@Override
 	public float hudScale() {
-		return scale.get();
+		float own = ownSize();
+		return own > 0f ? own : scale.get();
 	}
 
 	@Override
 	public void hudSetScale(float value) {
+		takeOwnPlace();
 		float s = Mth.clamp(value, scale.min(), scale.max());
 		// keep the top-left corner in place, so only the dragged corner moves
 		scale.set(s);
@@ -1120,12 +1262,20 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 	}
 
 	@Override
-	public void hudReset() {
+	public void hudResetPosition() {
 		x.reset();
 		y.reset();
 		anchorX.reset();
 		anchorY.reset();
+	}
+
+	@Override
+	public void hudReset() {
+		hudResetPosition();
 		scale.reset();
+		if (sizeChosen != null) {
+			sizeChosen.reset();
+		}
 		PanelLook.settleAll();
 	}
 
@@ -1139,7 +1289,7 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 	public void copyStyleToOthers() {
 		for (Feature feature : FeatureManager.features()) {
 			if (feature instanceof HudPanelFeature other && other != this) {
-				other.background.set(background.get());
+				other.panelStyle.set(panelStyle.get());
 				other.glow.set(glow.get());
 				other.panelTheme.set(panelTheme.get());
 				other.panelDepth.set(panelDepth.get());
@@ -1159,7 +1309,7 @@ public abstract class HudPanelFeature extends Feature implements EditableHud {
 	/** Resets the panel's look as the editor card shows it: background, glow, theme, depth effect, see-through and color. */
 	@Override
 	public void hudResetStyle() {
-		background.reset();
+		panelStyle.reset();
 		glow.reset();
 		panelTheme.reset();
 		panelDepth.reset();

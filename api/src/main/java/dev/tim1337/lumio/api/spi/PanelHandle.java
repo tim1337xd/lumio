@@ -12,11 +12,17 @@ import net.minecraft.world.item.ItemStack;
 
 /** The main mod's side of an {@link AddonPanel}: the panel as the HUD and its editor know it. */
 public interface PanelHandle extends FeatureHandle {
+	/** Gives the panel another default place on a medium or a small screen, and another default size there unless it is 0. */
+	void defaultPlaceOn(AddonPanel.Screen screen, AddonPanel.Anchor anchor, boolean fromBottom, float x, float y, float size);
+
 	void offerNoBackground();
 
 	boolean hasBackground();
 
 	void offerCardSize();
+
+	/** Puts the Look row at the end of one of the panel's own groups. */
+	void lookIn(String group);
 
 	int cardWidth();
 

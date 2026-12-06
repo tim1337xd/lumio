@@ -28,6 +28,16 @@ public abstract class AddonPanel extends AddonFeature {
 		LEFT, CENTER, RIGHT
 	}
 
+	/**
+	 * The screens a panel can have another default place on, by their size in GUI pixels: MEDIUM is about 640x360 (Full HD at GUI scale 3), SMALL
+	 * about 480x270 (Full HD at GUI scale 4).
+	 *
+	 * @since 1.36.0
+	 */
+	public enum Screen {
+		MEDIUM, SMALL
+	}
+
 	/** Item stacks for drawing an item as an icon, made once per item. */
 	private static final Map<Item, ItemStack> ICONS = new HashMap<>();
 
@@ -43,6 +53,39 @@ public abstract class AddonPanel extends AddonFeature {
 		super(id, name, owner -> Backend.get().features().panel((AddonPanel) owner, id, name, description, enabledByDefault, anchor, fromBottom,
 			defaultX, defaultY));
 		this.panel = (PanelHandle) handle;
+	}
+
+	/**
+	 * Gives the panel another default place on a medium or small screen, where its usual one would cover the hotbar or leave the screen. It holds as long
+	 * as the player has not moved the panel. Call it in the constructor.
+	 *
+	 * @param fromBottom whether the place is measured from the bottom of the screen
+	 * @since 1.36.0
+	 */
+	protected final void defaultPlaceOn(Screen screen, Anchor anchor, boolean fromBottom, float x, float y) {
+		panel.defaultPlaceOn(screen, anchor, fromBottom, x, y, 0f);
+	}
+
+	/**
+	 * The same with another default size there, for a panel that is too large for such a screen. The size holds as long as the player has not set one, for
+	 * this panel or for all; the place as long as they have not moved the panel.
+	 *
+	 * @param size the panel's size on that screen, 1 for the usual one
+	 * @since 1.37.0
+	 */
+	protected final void defaultPlaceOn(Screen screen, Anchor anchor, boolean fromBottom, float x, float y, float size) {
+		panel.defaultPlaceOn(screen, anchor, fromBottom, x, y, size);
+	}
+
+	/**
+	 * Puts the panel's Look row, which opens its look in a sheet, at the end of one of its own groups instead of the group "Look". Call
+	 * it in the constructor.
+	 *
+	 * @param group the title of the group, as given to {@code add}; empty for a row without a heading after the groups
+	 * @since 1.37.0
+	 */
+	protected final void lookIn(String group) {
+		panel.lookIn(group);
 	}
 
 	// ----------------------------------------------------------------------------------------------- what the panel does (called by the HUD)

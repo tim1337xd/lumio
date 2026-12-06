@@ -6,9 +6,8 @@ package dev.tim1337.lumio.features.music;
  * Plain logic, tested without the game.
  */
 final class LyricPulse {
-	/** How strong the pulse is: how much the word grows at its peak, and how much it brightens. */
+	/** How strong the pulse is: how much the word grows at its peak. Its glow is not raised by it, so the glow never flashes. */
 	static final float GROW = 0.12f;
-	static final float LIGHT = 0.75f;
 
 	/** The swell takes this long; the way back as long as the word, within these bounds. */
 	static final long ATTACK_MS = 70L;

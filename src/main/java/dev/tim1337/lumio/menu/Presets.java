@@ -4,9 +4,15 @@ import dev.tim1337.lumio.addon.Addons;
 import dev.tim1337.lumio.api.AddonInfo;
 import dev.tim1337.lumio.api.experimental.util.Logs;
 import dev.tim1337.lumio.config.ConfigPart;
+import dev.tim1337.lumio.config.ConfigUpgrade;
 import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.FeatureManager;
+import dev.tim1337.lumio.config.SharedConfig;
+import dev.tim1337.lumio.hud.HudPanelFeature;
 import dev.tim1337.lumio.ui.MacTheme;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -31,7 +37,7 @@ public final class Presets {
 	private static final String MAIN_PART = "/assets/lumio/presets/lumio.json";
 
 	public static final List<Preset> ALL = List.of(
-		new Preset("skyblock", "SkyBlock", "With all SkyBlock helpers", true, MacTheme.COLORED, 0x0A84FF, 0x5B00FF, 0x0B0640, 0x3A1A9E),
+		new Preset("skyblock", "SkyBlock", "With the SkyBlock helpers", true, MacTheme.COLORED, 0x0A84FF, 0x5B00FF, 0x0B0640, 0x3A1A9E),
 		new Preset("vanilla", "Vanilla", "Same look, no SkyBlock", false, MacTheme.COLORED, 0x0A84FF, 0x5B00FF, 0x0B1A30, 0x1E5A9E));
 
 	private Presets() {
@@ -41,23 +47,60 @@ public final class Presets {
 	public static void apply(Preset preset) {
 		String main = read(MAIN_PART);
 		if (main != null) {
-			FeatureManager.importText(main, EnumSet.allOf(ConfigPart.class));
+			SharedConfig.importText(main, EnumSet.allOf(ConfigPart.class));
 		}
 		for (AddonInfo addon : Addons.loaded()) {
 			String part = preset.withAddons() ? read("/assets/" + addon.id() + "/presets/" + preset.id() + ".json") : null;
 			if (part != null) {
-				FeatureManager.importText(part, EnumSet.allOf(ConfigPart.class));
+				SharedConfig.importText(part, EnumSet.allOf(ConfigPart.class));
 			}
 		}
 		if (!preset.withAddons()) {
-			// every one, also a family that reads as on while one of its members is: they all end up off
+			// every one; a part goes off with the feature it belongs to, which remembers the parts that were on
 			for (Feature feature : FeatureManager.features()) {
-				if (FeatureManager.addonOf(feature) != null) {
+				if (FeatureManager.addonOf(feature) != null && !feature.isChild()) {
 					feature.setEnabled(false);
 				}
 			}
 		}
 		FeatureManager.saveSoon();
+	}
+
+	/**
+	 * Tells every HUD panel where a preset puts it and how large, so that a panel left there has its default place on a smaller screen like one nobody
+	 * moved, also for a player who picked the preset long ago. Called once at the start, when all features are there.
+	 */
+	public static void tellPlaces() {
+		tellPlaces(read(MAIN_PART));
+		for (Preset preset : ALL) {
+			if (preset.withAddons()) {
+				for (AddonInfo addon : Addons.loaded()) {
+					tellPlaces(read("/assets/" + addon.id() + "/presets/" + preset.id() + ".json"));
+				}
+			}
+		}
+	}
+
+	private static void tellPlaces(String part) {
+		if (part == null) {
+			return;
+		}
+		JsonObject root;
+		try {
+			root = JsonParser.parseString(part).getAsJsonObject();
+			// the values as they are taken over when the preset is picked
+			ConfigUpgrade.upgrade(root);
+		} catch (RuntimeException e) {
+			Logs.warn("Could not read the places of a preset", e);
+			return;
+		}
+		for (Feature feature : FeatureManager.features()) {
+			if (feature instanceof HudPanelFeature panel && root.get(panel.id()) instanceof JsonObject values && values.has("x") && values.has("y")
+				&& values.has("anchor_x") && values.has("anchor_y") && values.has("scale")) {
+				panel.presetPlace(values.get("anchor_x").getAsFloat(), values.get("anchor_y").getAsFloat(), values.get("x").getAsFloat(), values.get("y").getAsFloat(),
+					values.get("scale").getAsFloat());
+			}
+		}
 	}
 
 	private static String read(String path) {

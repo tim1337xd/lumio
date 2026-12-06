@@ -5,8 +5,8 @@ import dev.tim1337.lumio.Lumio;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
 
 /**
  * A tiny texture used to pass values to a shader. Shaders cannot receive uniforms without the graphics backend knowing about them, but every
@@ -17,7 +17,7 @@ import net.minecraft.resources.Identifier;
  */
 public final class ParameterTexture {
 	private final Identifier id;
-	private final DynamicTexture texture;
+	private final PictureTexture texture;
 	private final NativeImage image;
 	/** Whether a value changed since the last upload: an upload of the same values is skipped. */
 	private boolean dirty = true;
@@ -26,7 +26,7 @@ public final class ParameterTexture {
 	public ParameterTexture(String name, int texels) {
 		id = Lumio.id(name);
 		image = new NativeImage(NativeImage.Format.RGBA, texels, 1, true);
-		texture = new DynamicTexture(() -> "Lumio " + id, image);
+		texture = new PictureTexture(() -> "Lumio " + id, image);
 		Minecraft.getInstance().getTextureManager().register(id, texture);
 	}
 
@@ -40,7 +40,8 @@ public final class ParameterTexture {
 
 	public void set(int texel, int red, int green, int blue, int alpha) {
 		int abgr = (alpha & 0xFF) << 24 | (blue & 0xFF) << 16 | (green & 0xFF) << 8 | (red & 0xFF);
-		if (image.getPixel(texel, 0) != abgr) {
+		// the picture gives its pixels back as ARGB
+		if (image.getPixel(texel, 0) != ARGB.fromABGR(abgr)) {
 			image.setPixelABGR(texel, 0, abgr);
 			dirty = true;
 		}

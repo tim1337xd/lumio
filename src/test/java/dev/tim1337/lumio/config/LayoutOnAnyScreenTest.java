@@ -67,6 +67,10 @@ class LayoutOnAnyScreenTest {
 		}
 
 		@Override
+		public void hudResetPosition() {
+		}
+
+		@Override
 		public void hudReset() {
 		}
 	}
@@ -98,7 +102,7 @@ class LayoutOnAnyScreenTest {
 
 	@Test
 	void aConfigFromALargeScreenIsNotShrunkWhenApplied() {
-		// the auto-fit shrinks what does not fit while it is drawn, and lets it grow back when there is room: nothing is lost in the config
+		// it keeps the player's size and place, also where it reaches past the screen
 		FeatureManagerAccess.screen(new int[]{320, 180});
 		applyMadeAt(960, 540);
 		assertEquals(0.85f, scale.get(), EPS);

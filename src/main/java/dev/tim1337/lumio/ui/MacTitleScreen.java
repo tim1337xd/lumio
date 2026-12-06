@@ -380,8 +380,9 @@ public class MacTitleScreen extends Screen {
 			drawGreeting(ui, entrance(5));
 			drawCard(ui, columnX, pointerY, entrance(6));
 			drawSmallButtons(ui, columnX, pointerY, entrance(7));
-			// the music under Options and Quit, as wide as the column; not there while nothing plays
-			musicCard.draw(ui, SIDE, smallButtonsTop() + SMALL_BUTTON + MUSIC_GAP, COLUMN_WIDTH, columnX, pointerY, entrance(8));
+			// the music under Options and Quit, as wide as the column; not there while nothing plays or with "Song card" off
+			musicCard.draw(ui, SIDE, smallButtonsTop() + SMALL_BUTTON + MUSIC_GAP, COLUMN_WIDTH, ModFeatures.MENUS.songCard(),
+				columnX, pointerY, entrance(8));
 		}
 		Ui.setAlpha(columnAlpha);
 		pose.popMatrix();

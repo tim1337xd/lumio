@@ -2,11 +2,9 @@ package dev.tim1337.lumio.hud;
 
 import dev.tim1337.lumio.ModFeatures;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
-import dev.tim1337.lumio.config.FeatureManager;
 import dev.tim1337.lumio.config.SettingsView;
 import dev.tim1337.lumio.config.setting.ActionRowSetting;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
-import dev.tim1337.lumio.config.setting.ButtonSetting;
 import dev.tim1337.lumio.config.setting.ColorSetting;
 import dev.tim1337.lumio.config.setting.DerivedEnumSetting;
 import dev.tim1337.lumio.config.setting.EnumSetting;
@@ -60,8 +58,10 @@ public final class PanelLook {
 		}
 	}
 
-	/** The group of the Look row on a page. */
-	public static final String ROW_GROUP = "Appearance";
+	/** The group the Look row ends on a page, unless its outline or panel names another one. */
+	public static final String ROW_GROUP = "Look";
+	/** The first group of the Look sheet, whose title says "Look" already: a space keeps it apart from rows without a group. */
+	private static final String UNTITLED = " ";
 	/** How much of the glow the soft one is. */
 	public static final float SOFT_GLOW = 0.55f;
 
@@ -122,6 +122,8 @@ public final class PanelLook {
 	private Supplier<ColorSetting> themeAccent;
 	/** Saved without the choice: settled against the theme once everything is loaded. */
 	private boolean undecided;
+	private Runnable settled = () -> {
+	};
 
 	public PanelLook(EnumSetting<Mode> mode) {
 		this.mode = mode;
@@ -161,10 +163,20 @@ public final class PanelLook {
 	}
 
 	/** One of the panel's settings changed: the panel goes on with what it shows, as Custom. */
-	private void edited() {
+	void edited() {
 		if (!quiet && themed()) {
 			mode.setQuietly(Mode.CUSTOM);
 		}
+	}
+
+	/** @return whether values are copied or loaded right now, which are not the player's changes */
+	static boolean isLoading() {
+		return quiet;
+	}
+
+	/** Runs something each time the look was settled against the theme. */
+	void whenSettled(Runnable then) {
+		settled = then;
 	}
 
 	/** While saved values go in, which are no changes of the player's. */
@@ -242,6 +254,7 @@ public final class PanelLook {
 		if (themed()) {
 			copyTheme();
 		}
+		settled.run();
 	}
 
 	/** Everything is loaded, or the theme changed: every panel with the theme takes its values. */
@@ -256,6 +269,7 @@ public final class PanelLook {
 		ActionRowSetting row = new ActionRowSetting("look_row", Component.literal("Panel look"), new ActionRowSetting.Look(() -> null, () -> -1, () -> "Look", this::summary, () -> null,
 			() -> mode.get().displayName().getString(), () -> "Customize…"), open);
 		row.setSection(ROW_GROUP);
+		row.plain();
 		return row;
 	}
 
@@ -270,24 +284,17 @@ public final class PanelLook {
 	/**
 	 * @param id     the sheet's id, of the feature it belongs to
 	 * @param values the groups of values, which can be changed only for Custom
-	 * @return the look in one sheet: first whether it follows the theme, then the values, and at the end the way back to the theme
+	 * @return the look in one sheet: first whether it follows the theme, then the values
 	 */
 	public SettingsView sheet(String id, List<SettingsView.Group> values) {
 		List<SettingsView.Group> groups = new ArrayList<>();
-		groups.add(new SettingsView.Group("Look", List.of(mode)));
+		groups.add(new SettingsView.Group(UNTITLED, List.of(mode)));
 		for (SettingsView.Group group : values) {
 			groups.add(group);
 			for (Setting<?> setting : group.settings()) {
 				setting.disabledWhen(this::themed, "Set to Custom to change this");
 			}
 		}
-		ButtonSetting back = new ButtonSetting("look_back", Component.literal("Back to theme default"), Component.literal("Clear"), false, () -> {
-			mode.set(Mode.THEME);
-			FeatureManager.saveSoon();
-		});
-		back.setDescription("Applies to this panel");
-		back.disabledWhen(this::themed);
-		groups.add(new SettingsView.Group("", List.of(back)));
 		return new SettingsView(id + "_look", "Look", "", "sliders", SystemColors.GRAY_RGB, groups).asSheet();
 	}
 

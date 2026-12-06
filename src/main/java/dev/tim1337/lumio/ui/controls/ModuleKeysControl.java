@@ -88,7 +88,7 @@ public final class ModuleKeysControl extends Control {
 
 	/**
 	 * Splits the keys into those with a key and those without, each by feature and then name; only what is shown on the page counts. A key that
-	 * acts in the world and in menus has a setting for each: it is one row, showing the more serious conflict.
+	 * several features list (an add-on lists Lumio's place key too) has a setting in each: it is one row, showing the more serious conflict.
 	 */
 	private void sort() {
 		if (sortedFor == KeySetting.version() && sortedCount == KeySetting.all().size() && (!set.isEmpty() || !unset.isEmpty())) {
@@ -233,20 +233,28 @@ public final class ModuleKeysControl extends Control {
 					return false;
 				}
 				UiSounds.click();
-				MacScreen.reveal(feature.isChild() ? feature.parent() : feature, key);
+				MacScreen.reveal(feature.isChild() ? feature.parent() : feature, rowOf(feature, key));
 				return true;
 			}
 		}
 		return false;
 	}
 
-	/** @return the feature whose settings hold a key, or null */
+	/** @return the feature (or page) whose settings hold a key, or null */
 	static Feature ownerOf(KeySetting key) {
 		for (Feature feature : FeatureManager.features()) {
-			for (Setting<?> setting : feature.settings()) {
-				if (setting == key) {
-					return feature;
-				}
+			if (rowOf(feature, key) != null) {
+				return feature;
+			}
+		}
+		return null;
+	}
+
+	/** @return the row of a feature that sets a key, its own or the one of a button with a key; or null */
+	private static Setting<?> rowOf(Feature feature, KeySetting key) {
+		for (Setting<?> setting : feature.settings()) {
+			if (KeySetting.in(setting) == key) {
+				return setting;
 			}
 		}
 		return null;
@@ -275,7 +283,7 @@ public final class ModuleKeysControl extends Control {
 	@Override
 	public boolean keyPressed(int key, int modifiers) {
 		for (KeyControl button : buttons.values()) {
-			if (button.listening()) {
+			if (button.listensForKey()) {
 				return button.keyPressed(key, modifiers);
 			}
 		}
@@ -285,7 +293,7 @@ public final class ModuleKeysControl extends Control {
 	@Override
 	public boolean wantsKeyboard() {
 		for (KeyControl button : buttons.values()) {
-			if (button.listening()) {
+			if (button.listensForKey()) {
 				return true;
 			}
 		}

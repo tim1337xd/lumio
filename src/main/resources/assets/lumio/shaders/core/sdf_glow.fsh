@@ -17,7 +17,7 @@ out vec4 fragColor;
 void main() {
     float distance = texture(Sampler0, texCoord0).a - 0.5;
     float glow = smoothstep(-0.5, 0.05, distance);
-    glow *= glow;
+    glow = mix(glow, glow * glow, 0.5);
     vec4 color = vec4(vertexColor.rgb, vertexColor.a * glow) * ColorModulator;
     if (color.a < 0.004) {
         discard;

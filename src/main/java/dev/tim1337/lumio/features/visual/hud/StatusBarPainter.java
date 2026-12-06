@@ -1,5 +1,6 @@
 package dev.tim1337.lumio.features.visual.hud;
 
+import dev.tim1337.lumio.api.experimental.draw.BoldText;
 import dev.tim1337.lumio.api.experimental.draw.Radius;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
 import dev.tim1337.lumio.ui.Ui;
@@ -251,7 +252,7 @@ final class StatusBarPainter {
 	}
 
 	private static void shadowed(Ui ui, String text, float x, float y, float scale, int color, float alpha) {
-		ui.textAtScaledBold(text, x + 0.5f, y + 0.6f, scale, Ui.withOpacity(TEXT_SHADOW, alpha));
+		BoldText.shadow(ui, text, x + 0.5f, y + 0.6f, scale, Ui.withOpacity(TEXT_SHADOW, alpha), color);
 		ui.textAtScaledBold(text, x, y, scale, color);
 	}
 

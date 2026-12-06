@@ -3,12 +3,11 @@ package dev.tim1337.lumio.features.music;
 /**
  * Colors of the lyrics in the world that read against what lies behind them, by contrast alone: no backdrop is drawn, so the letters
  * themselves must stand out. Contrast is WCAG's: the relative luminance of two colors, as {@code (lighter + 0.05) / (darker + 0.05)}.
- * <ul>
- * <li>On a dark background (night, Molten, a cave) the words are a clean light tint of the line's color, the word being sung white, and they glow.</li>
- * <li>On a bright one (the day's sky, snow, sand) they are a rich, saturated tone of it, and nothing light glows around them.</li>
- * <li>In between, where neither a tint nor a tone that still has color reads well enough, the tint gets a thin tight shadow, as strong as it
- * needs to be.</li>
- * </ul>
+ * <p>
+ * The lyrics look the same wherever they stand: the words are a clean light tint of the line's color, the word being sung white, and they glow, at full
+ * brightness and never shaded by the place. What lies behind decides only how strong the thin tight shadow under them is: none on a dark background,
+ * as strong as it needs to be on a bright one (the day's sky, sunlit grass, snow), and a little on a busy one.
+ * <p>
  * Lyrics are large text: from {@link #LARGE_FROM_PIXELS} on the screen they need {@link #LARGE_CONTRAST}, below {@link #SMALL_BELOW_PIXELS}
  * {@link #SMALL_CONTRAST}. A color never turns grey: it is made darker by scaling it in linear light (which keeps its saturation), yellows turning
  * a little toward orange as they do, since a dark yellow reads as olive; and lighter by mixing it toward white only so far that it stays a tint.
@@ -22,8 +21,6 @@ final class LyricTones {
 	/** Text this tall on the screen (its em, in pixels) is large; below the other it is small; in between the contrast goes over evenly, so it never jumps. */
 	static final float LARGE_FROM_PIXELS = 24f;
 	static final float SMALL_BELOW_PIXELS = 20f;
-	/** The word being sung before a bright background stands out from the others by being deeper: this contrast. */
-	static final float SUNG_DEEP_CONTRAST = 4.5f;
 	/** A line already sung dims toward what lies behind it, keeping this share of the difference, never to less than {@link #SUNG_CONTRAST}. */
 	static final float DIM_KEEPS = 0.4f;
 	static final float SUNG_CONTRAST = 3f;
@@ -40,12 +37,6 @@ final class LyricTones {
 	static final float TINT_LEAST_SATURATION = 0.55f;
 	private static final float TINT_MOST_SATURATION = 0.75f;
 	private static final float TINT_LEAST_LUMINANCE = 0.42f;
-	/** The deep words: at least this saturated, richer than the line's own color by this much, and no darker than this value (HSV). */
-	static final float DEEP_LEAST_SATURATION = 0.75f;
-	private static final float DEEP_RICHER = 1.35f;
-	private static final float DEEP_LEAST_VALUE = 0.4f;
-	/** A deep word is no lighter than this, even where the background would allow a lighter one. */
-	static final float DEEP_MOST_LUMINANCE = 0.2f;
 	/** Yellows (between these hues, fading out over the outer ones) turn this many degrees toward orange at full darkness. */
 	private static final float YELLOW_FROM = 25f;
 	private static final float YELLOW_FULL_FROM = 38f;
@@ -67,9 +58,14 @@ final class LyricTones {
 	private static final float DIM_TILE_CONTRAST = 1.5f;
 	/** The shadow: its color, the most it may be, and how strong it is at least where the background is busy. */
 	static final int SHADOW_COLOR = 0xFF0A0610;
-	static final float SHADOW_MOST = 0.8f;
+	static final float SHADOW_MOST = 0.85f;
 	private static final float BUSY_FROM = 0.15f;
 	private static final float BUSY_SHADOW = 0.35f;
+	/** A Classic line stands out by this much more than it must, so its waiting part can be told from the sung one before a bright background too. */
+	private static final float WAITING_ROOM = 1.5f;
+	/** Its dimmer parts stay lighter than what lies behind by this much: as light as a bright sky they would be lost in it, shadow or not. They keep this share below the sung part. */
+	private static final float CLEAR_OF_BRIGHT = 1.35f;
+	private static final float BELOW_SUNG = 0.82f;
 	/** A color with less saturation than this has no hue of its own (white, grey): it is given this one, a cool blue. */
 	private static final float NO_HUE_BELOW = 0.02f;
 	private static final float NEUTRAL_HUE = 220f;
@@ -207,11 +203,6 @@ final class LyricTones {
 		return 0xFF000000 | encode(r + (1f - r) * t) << 16 | encode(g + (1f - g) * t) << 8 | encode(b + (1f - b) * t);
 	}
 
-	/** @return the color in the same hue at full value, at least this saturated and its own saturation raised by this much */
-	private static int vivid(int rgb, float least, float richer) {
-		return hsv(hue(rgb), Math.clamp(saturation(rgb) * richer, least, 1f), 1f);
-	}
-
 	/** @return the contrast text needs that is this tall on the screen (its em, in pixels) */
 	static float contrastFor(float pixels) {
 		float large = Math.clamp((pixels - SMALL_BELOW_PIXELS) / (LARGE_FROM_PIXELS - SMALL_BELOW_PIXELS), 0f, 1f);
@@ -244,33 +235,6 @@ final class LyricTones {
 		int tint = tint(rgb);
 		float least = lighterBy(shaded(behind, SHADOW_MOST), contrast * MARGIN);
 		return luminance(tint) < least ? fit(tint, least) : tint;
-	}
-
-	/**
-	 * @return the deep tone of a color for words standing free before this background: saturated, as light as this contrast allows; it may come out
-	 *         darker than {@link #DEEP_LEAST_VALUE} (see {@link #deepReads})
-	 */
-	static int deep(int rgb, float behind, float contrast) {
-		float target = Math.clamp(Math.min(darkerBy(behind, contrast * MARGIN), DEEP_MOST_LUMINANCE), 0f, 1f);
-		int full = vivid(rgb, DEEP_LEAST_SATURATION, DEEP_RICHER);
-		return rich(rgb, DEEP_LEAST_SATURATION, DEEP_RICHER, Math.min(target, luminance(full)));
-	}
-
-	/** @return whether a deep tone still has color: no darker than {@link #DEEP_LEAST_VALUE} */
-	static boolean deepReads(int deep) {
-		int most = Math.max(deep >> 16 & 0xFF, Math.max(deep >> 8 & 0xFF, deep & 0xFF));
-		return most / 255f >= DEEP_LEAST_VALUE;
-	}
-
-	/** @return whether the words before this background are light ones (a tint, maybe with a shadow); else they are deep ones */
-	static boolean light(int rgb, float behind, float contrast) {
-		int deep = deep(rgb, behind, contrast);
-		return !(deepReads(deep) && contrast(luminance(deep), behind) >= contrast);
-	}
-
-	/** The same for large text. */
-	static boolean light(int rgb, float behind) {
-		return light(rgb, behind, LARGE_CONTRAST);
 	}
 
 	/**
@@ -356,9 +320,15 @@ final class LyricTones {
 		return a << 24 | r << 16 | g << 8 | b;
 	}
 
+	/** @return a dimmer part of a Classic line, lighter than the brightest behind it where it would be lost in that, and still dimmer than the sung part */
+	private static int clear(int tone, float brightest, int sung) {
+		float least = Math.min(brightest * CLEAR_OF_BRIGHT, luminance(sung) * BELOW_SUNG);
+		return luminance(tone) < least ? withAlpha(fit(tone, least), tone) : tone;
+	}
+
 	/** The tones of a large Classic line before an even background (see the method below). */
 	static void classic(int text, int color, float tinted, float behind, float busy, int[] out, int[] dimmed) {
-		classic(text, color, tinted, behind, behind, busy, LARGE_CONTRAST, out, dimmed);
+		classic(text, color, tinted, behind, busy, LARGE_CONTRAST, out, dimmed);
 	}
 
 	/** What the tones of the Classic preset are for: the sung part, the part still waiting, the classic glow's tinted line, its glow, the shadow. */
@@ -367,45 +337,37 @@ final class LyricTones {
 	}
 
 	/**
-	 * The tones of a line of the Classic preset before what lies behind it. On a dark background the sung part has the text color chosen (made
-	 * lighter only where it would not read) and the glow is the glow color; on a bright one the text is the deep, saturated glow color and no light
-	 * glow washes it out. The part still waiting is dimmed toward what lies behind, never below {@link #SUNG_CONTRAST}.
+	 * The tones of a line of the Classic preset before what lies behind it. The sung part has the text color chosen (made lighter only where it would not
+	 * read) and the glow is the glow color, whatever lies behind. The part still waiting is dimmed toward what lies behind, never below
+	 * {@link #SUNG_CONTRAST}.
 	 *
 	 * @param text   the text color chosen
 	 * @param color  the glow color, the line's color
 	 * @param tinted how far the classic glow's waiting line is mixed from the glow color toward the text color
-	 * @param darkest how light the darkest of what lies behind the line is, and {@code brightest} the brightest: it must read against all of it
+	 * @param brightest how light the brightest of what lies behind the line is: it must read against all of it
 	 * @param contrast the contrast the line needs at its size on the screen ({@link #contrastFor})
 	 * @param out    receives the tones; the shadow's strength is its alpha, the glow's how much it shows
 	 * @param dimmed receives them dimmed for a line already sung
 	 */
-	static void classic(int text, int color, float tinted, float darkest, float brightest, float busy, float contrast, int[] out, int[] dimmed) {
+	static void classic(int text, int color, float tinted, float brightest, float busy, float contrast, int[] out, int[] dimmed) {
 		int opaque = 0xFF000000 | color;
-		// deep only where it reads against the darkest part; light text then answers to the brightest part
-		boolean light = light(opaque, darkest, contrast);
-		float behind = light ? brightest : darkest;
-		int sung;
-		float shadow = 0f;
-		if (light) {
-			sung = 0xFF000000 | text;
-			// a dark text color chosen is made light enough to read, with the most shadow
-			if (contrast(luminance(sung), shaded(behind, SHADOW_MOST)) < contrast * MARGIN || luminance(sung) < behind) {
-				sung = tint(opaque, behind, contrast);
-			}
-			shadow = shadow(luminance(sung), behind, busy, contrast);
-		} else {
-			sung = deep(opaque, behind, contrast);
+		int sung = 0xFF000000 | text;
+		// a dark text color chosen is made light enough to read, with the most shadow
+		if (contrast(luminance(sung), shaded(brightest, SHADOW_MOST)) < contrast * MARGIN || luminance(sung) < Math.min(brightest, TINT_LEAST_LUMINANCE)) {
+			sung = tint(opaque, brightest, contrast);
 		}
-		float shaded = shaded(behind, shadow);
-		int rest = dim(sung, shaded, SUNG_CONTRAST);
+		// more shadow than the sung part needs to read: the part still waiting needs room to be dimmer than it and read as well
+		float shadow = shadow(luminance(sung), brightest, busy, contrast * WAITING_ROOM);
+		float shaded = shaded(brightest, shadow);
+		int rest = clear(dim(sung, shaded, SUNG_CONTRAST), brightest, sung);
 		out[Classic.SUNG.ordinal()] = sung;
 		out[Classic.REST.ordinal()] = rest;
-		out[Classic.TINTED.ordinal()] = light ? atLeast(mix(opaque, sung, tinted), shaded, SUNG_CONTRAST, true) : rest;
-		out[Classic.GLOW.ordinal()] = light ? opaque : opaque & 0xFFFFFF;
+		out[Classic.TINTED.ordinal()] = clear(atLeast(mix(opaque, sung, tinted), shaded, SUNG_CONTRAST, true), brightest, sung);
+		out[Classic.GLOW.ordinal()] = opaque;
 		out[Classic.SHADOW.ordinal()] = withAlpha(SHADOW_COLOR, Math.clamp(Math.round(shadow * 255f), 0, 255) << 24);
-		dimmed[Classic.SUNG.ordinal()] = dim(sung, shaded, SUNG_CONTRAST);
-		dimmed[Classic.REST.ordinal()] = dim(rest, shaded, SUNG_CONTRAST);
-		dimmed[Classic.TINTED.ordinal()] = dim(out[Classic.TINTED.ordinal()], shaded, SUNG_CONTRAST);
+		dimmed[Classic.SUNG.ordinal()] = clear(dim(sung, shaded, SUNG_CONTRAST), brightest, sung);
+		dimmed[Classic.REST.ordinal()] = clear(dim(rest, shaded, SUNG_CONTRAST), brightest, sung);
+		dimmed[Classic.TINTED.ordinal()] = clear(dim(out[Classic.TINTED.ordinal()], shaded, SUNG_CONTRAST), brightest, sung);
 		dimmed[Classic.GLOW.ordinal()] = withAlpha(out[Classic.GLOW.ordinal()], Math.round((out[Classic.GLOW.ordinal()] >>> 24) * DIM_KEEPS) << 24);
 		dimmed[Classic.SHADOW.ordinal()] = out[Classic.SHADOW.ordinal()];
 	}

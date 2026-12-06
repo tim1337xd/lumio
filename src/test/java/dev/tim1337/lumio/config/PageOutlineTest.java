@@ -59,4 +59,13 @@ class PageOutlineTest {
 		assertEquals("Style", pages.get(clouds).getFirst().label());
 		assertThrows(IllegalArgumentException.class, () -> PageOutline.parse("sky | Page  | Sky | theme\n"));
 	}
+
+	@Test
+	void theLastColumnIsWordsForTheSearchAlone() {
+		PageOutline sky = PageOutline.parse("sky | Main | Sky | quality | Detail | | Quality\nsky | Main | Sky | style | Style | Its look.\n").get("sky");
+		assertEquals("Quality", sky.main().getFirst().words());
+		assertNull(sky.main().getFirst().tooltip());
+		assertNull(sky.main().get(1).words());
+		assertThrows(IllegalArgumentException.class, () -> PageOutline.parse("sky | Main | Sky | quality | Detail | | Quality | more\n"));
+	}
 }

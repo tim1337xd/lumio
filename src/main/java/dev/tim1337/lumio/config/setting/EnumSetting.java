@@ -53,8 +53,20 @@ public class EnumSetting<E extends Enum<E>> extends Setting<E> implements Choice
 	}
 
 	public EnumSetting(String key, Component label, E defaultValue, Function<E, Component> displayName, Style style) {
+		this(key, label, defaultValue, displayName, style, List.of(defaultValue.getDeclaringClass().getEnumConstants()));
+	}
+
+	/**
+	 * A choice that offers only some of the enum's constants, in the order given; a saved value that is not one of them is not taken.
+	 *
+	 * @param choices the constants offered; must hold the default
+	 */
+	public EnumSetting(String key, Component label, E defaultValue, Function<E, Component> displayName, Style style, List<E> choices) {
 		super(key, label, defaultValue);
-		this.choices = List.of(defaultValue.getDeclaringClass().getEnumConstants());
+		if (choices.isEmpty() || !choices.contains(defaultValue)) {
+			throw new IllegalArgumentException(key + ": the choices must hold the default " + defaultValue);
+		}
+		this.choices = List.copyOf(choices);
 		this.displayName = displayName;
 		this.style = style;
 	}
@@ -146,6 +158,18 @@ public class EnumSetting<E extends Enum<E>> extends Setting<E> implements Choice
 
 	public List<E> choices() {
 		return choices;
+	}
+
+	/** @return where the chosen one is in {@link #choices}, or -1 while none is (a size between the steps) */
+	public int chosenIndex() {
+		E chosen = get();
+		// a fixed list does not take the question for null
+		return chosen == null ? -1 : choices.indexOf(chosen);
+	}
+
+	/** @return whether the choice shown only stands for the nearest of a finer value: picking it then still sets it */
+	public boolean onlyNearest() {
+		return false;
 	}
 
 	public Component nameOf(E choice) {

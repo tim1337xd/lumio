@@ -1,5 +1,6 @@
 package dev.tim1337.lumio.ui.controls;
 
+import dev.tim1337.lumio.api.experimental.draw.Radius;
 import dev.tim1337.lumio.ui.Ui;
 
 import org.joml.Vector2f;
@@ -12,6 +13,26 @@ import net.minecraft.util.Mth;
  * limited to that room and scrollable with the wheel. Previously long lists always opened downwards and ran off the screen.
  */
 final class PopupPlace {
+	/** How a popup's surface looks, and how small it starts. */
+	enum Surface {
+		LIST(Radius.MD, 8, 0.45f, 0.9f, 0.5f),
+		PICKER(Radius.LG, 10, 0.5f, 0.92f, 0.6f);
+
+		private final float radius;
+		private final int shadow;
+		private final float shadowOpacity;
+		private final float fromWidth;
+		private final float fromHeight;
+
+		Surface(float radius, int shadow, float shadowOpacity, float fromWidth, float fromHeight) {
+			this.radius = radius;
+			this.shadow = shadow;
+			this.shadowOpacity = shadowOpacity;
+			this.fromWidth = fromWidth;
+			this.fromHeight = fromHeight;
+		}
+	}
+
 	/** Margin kept free at the screen edge. */
 	private static final int MARGIN = 6;
 	private static final int GAP = 4;
@@ -40,6 +61,22 @@ final class PopupPlace {
 			top = buttonY - GAP - height;
 		}
 		scroll = Mth.clamp(scroll, 0f, Math.max(0, full - height));
+	}
+
+	/**
+	 * Draws the placed popup's surface, as far open as {@code grown} says. It grows from the edge of the button it is attached to, at its right
+	 * end, so its origin is clear: down from below the button, or up from above it. What is drawn next grows along; the caller pops the pose.
+	 */
+	void pushSurface(Ui ui, Surface surface, int buttonY, int left, int width, float grown) {
+		var pose = ui.graphics.pose();
+		pose.pushMatrix();
+		float originY = top > buttonY ? top : top + height;
+		pose.translate(left + width, originY);
+		pose.scale(Mth.lerp(grown, surface.fromWidth, 1f), Mth.lerp(grown, surface.fromHeight, 1f));
+		pose.translate(-(left + width), -originY);
+		ui.shadow(left, top, width, height, surface.radius, surface.shadow, surface.shadowOpacity * Math.min(1f, grown));
+		ui.rounded(left, top, width, height, surface.radius, ui.palette.popup());
+		ui.ring(left, top, width, height, surface.radius, 1, ui.palette.popupBorder());
 	}
 
 	/** @return whether the list is shorter than its content and therefore scrolls */

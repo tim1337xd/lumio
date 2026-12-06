@@ -69,8 +69,8 @@ public final class ModCommands {
 				.then(ClientCommands.literal("edithud").executes(context -> openLater(HudEditScreen::new)))
 				.then(ClientCommands.literal("list").executes(context -> {
 					for (Feature feature : FeatureManager.features()) {
-						if (!feature.isChild() && !(feature instanceof MenuFeature) && !(feature instanceof HomeFeature)) {
-							context.getSource().sendFeedback(LumioChat.prefixed(Component.literal(feature.id() + (feature.isSwitchable() ? (isOn(feature) ? "  on" : "  off") : ""))));
+						if (!(feature instanceof MenuFeature) && !(feature instanceof HomeFeature)) {
+							context.getSource().sendFeedback(LumioChat.prefixed(Component.literal(feature.id() + (feature.isSwitchable() ? (feature.isAnyOn() ? "  on" : "  off") : ""))));
 						}
 					}
 					return 1;
@@ -121,10 +121,5 @@ public final class ModCommands {
 	private static int openLater(Supplier<Screen> screen) {
 		pendingScreen = screen;
 		return 1;
-	}
-
-	/** @return whether a feature is enabled; a feature made of parts counts as enabled while any part is */
-	private static boolean isOn(Feature feature) {
-		return feature.children().isEmpty() ? feature.isEnabled() : feature.children().stream().anyMatch(Feature::isEnabled);
 	}
 }

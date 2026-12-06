@@ -37,17 +37,15 @@ final class HudEditToolbar {
 	private static final int SIMULATE = 6;
 	/** Every panel with its sample, also those that belong to another place or activity, so all can be placed. */
 	private static final int ALL = 7;
-	/** Makes the places and sizes the auto-fit gives the elements on this screen their own. */
-	private static final int FIT = 8;
 	/** The list of elements, as an icon: it is where hidden elements come back and the whole layout is reset. */
-	private static final int ELEMENTS = 9;
-	private static final int DONE = 10;
-	private static final int COLLAPSE = 11;
-	private static final int EXPAND = 12;
-	private static final int STOP_SIMULATION = 13;
-	private static final String[] LABELS = {"", "Undo", "Redo", "Grid", "Snap", "Look", "Simulate", "All panels", "Fit to screen", "", "Done", "", "Edit HUD", ""};
-	/** Separators come before these buttons, grouping them: Undo, Redo | Grid, Snap | Look, Simulate, All panels, Fit to screen, Done. */
-	private static final boolean[] GROUP_START = {false, true, false, true, false, true, false, false, false, false, false, true, false, false};
+	private static final int ELEMENTS = 8;
+	private static final int DONE = 9;
+	private static final int COLLAPSE = 10;
+	private static final int EXPAND = 11;
+	private static final int STOP_SIMULATION = 12;
+	private static final String[] LABELS = {"", "Undo", "Redo", "Grid", "Snap", "Look", "Simulate", "All panels", "", "Done", "", "Edit HUD", ""};
+	/** Separators come before these buttons, grouping them: Undo, Redo | Grid, Snap | Look, Simulate, All panels, Elements, Done. */
+	private static final boolean[] GROUP_START = {false, true, false, true, false, true, false, false, false, false, true, false, false};
 
 	// where the toolbar is (its center across, relative to the screen center, and its top) and whether it is collapsed, kept while the game runs
 	private static int offsetX;
@@ -345,10 +343,6 @@ final class HudEditToolbar {
 			case ALL -> {
 				HudEditPreview.setAllPanels(!HudEditPreview.allPanels());
 				UiSounds.toggle(HudEditPreview.allPanels());
-			}
-			case FIT -> {
-				UiSounds.click();
-				screen.fitToScreen();
 			}
 			case ELEMENTS -> screen.list.toggle();
 			case DONE -> {

@@ -83,11 +83,10 @@ public final class MipTexture extends AbstractTexture {
 
 	/** Uploads the levels made by {@link #levels}; on the render thread. */
 	public void upload(int[][] levels) {
-		var encoder = RenderSystem.getDevice().createCommandEncoder();
 		for (int level = 0; level < images.length && level < levels.length; level++) {
 			NativeImage image = images[level];
 			MemoryUtil.memIntBuffer(image.getPointer(), image.getWidth() * image.getHeight()).put(levels[level]);
-			encoder.writeToTexture(texture, image, level, 0, 0, 0);
+			TextureUploads.write(texture, image, level);
 		}
 	}
 

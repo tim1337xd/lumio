@@ -30,7 +30,8 @@ public final class SmallSwitchControl extends Control {
 
 	@Override
 	public int inlineWidth(Ui ui, int available) {
-		return Math.min(available, Math.round(ui.widthScaled(setting.labelText(), TextScale.SMALL)) + GAP + TRACK_WIDTH);
+		// rounded up and one more: a name measured a fraction short is cut by the draw ("Follow the so...")
+		return Math.min(available, (int) Math.ceil(ui.widthScaled(setting.labelText(), TextScale.SMALL)) + 1 + GAP + TRACK_WIDTH);
 	}
 
 	@Override

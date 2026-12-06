@@ -27,11 +27,10 @@ const int TILE = 8;
 const int MOST_REACH = 33;
 const int MOST_GROW = 5;
 const float NONE = 1000.0;
-// the code of a slot: its mark, and the distance in 32nds of a block, as HighlightOutlines writes them
+// the code of a slot: its mark, as HighlightOutlines writes it
 const int MARK_GREEN = 0x13;
 const int MARK_BLUE = 0x7B;
-const float DISTANCE_STEPS = 32.0;
-// how much nearer than an entity's nearest point the world may be and still not hide it: a little, and more far away
+// how much nearer than the entity at its edge the world at the line may be and still not hide it: a little, and more far away
 const float DEPTH_SLACK_BLOCKS = 0.3;
 const float DEPTH_SLACK_SHARE = 0.01;
 
@@ -134,18 +133,16 @@ void main() {
         fragColor = vec4(0.0);
         return;
     }
-    // The silhouette's color is the code of the entity's slot (red, from 1, with a mark in green and blue): its color and its distance are in the table.
-    // Seen: the world is not nearer than the entity where its silhouette pixel is (no wall in front of it there), nor where the line is.
+    // The silhouette's color is the code of the entity's slot (red, from 1, with a mark in green and blue): its color is in the table. Its pixels
+    // are only those where the entity itself is seen (the silhouette draw leaves out the rest, see highlight_silhouette), so the world there is the
+    // entity's own surface at its edge; the line is laid only where the world at the line is not nearer than that.
     // A silhouette without the code (the game's own glow in the same frame) keeps its color and is drawn as the game draws it, without that test.
     ivec3 code = ivec3(texelFetch(Sampler1, nearest, 0).rgb * 255.0 + 0.5);
     vec3 color = vec3(code) / 255.0;
     if (code.g == MARK_GREEN && code.b == MARK_BLUE && code.r > 0) {
-        int slot = code.r - 1;
-        color = texelFetch(Sampler2, ivec2(2 * slot, 0), 0).rgb;
-        vec4 nearTexel = texelFetch(Sampler2, ivec2(2 * slot + 1, 0), 0);
-        float near = (nearTexel.r * 255.0 + nearTexel.g * 255.0 * 256.0) / DISTANCE_STEPS;
-        float slack = DEPTH_SLACK_BLOCKS + near * DEPTH_SLACK_SHARE;
-        if (worldDistance(nearest) < near - slack || worldDistance(at) < near - slack) {
+        color = texelFetch(Sampler2, ivec2(code.r - 1, 0), 0).rgb;
+        float edge = worldDistance(nearest);
+        if (worldDistance(at) < edge - DEPTH_SLACK_BLOCKS - edge * DEPTH_SLACK_SHARE) {
             fragColor = vec4(0.0);
             return;
         }

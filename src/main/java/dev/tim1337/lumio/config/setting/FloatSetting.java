@@ -10,7 +10,10 @@ import com.google.gson.JsonPrimitive;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.DoubleSupplier;
 
 /** A numeric setting within a range, shown as a slider with a given number of decimals. */
@@ -221,6 +224,11 @@ public class FloatSetting extends Setting<Float> implements Slider {
 		return this;
 	}
 
+	/** @return the word a slider shows at 0, where its effect is off: the one set with {@link #offAtZero(String)}, else "Off" */
+	public String zeroWord() {
+		return atZero != null ? atZero : "Off";
+	}
+
 	/** @return the value as displayed next to the slider */
 	public String format(float value) {
 		if (atZero != null && value <= 0f) {
@@ -232,8 +240,47 @@ public class FloatSetting extends Setting<Float> implements Slider {
 		if (coins) {
 			return CoinAmount.format(value);
 		}
-		return String.format(Locale.ROOT, "%." + decimals + "f", value) + unit;
+		Shown last = shown;
+		int bits = Float.floatToIntBits(value);
+		if (last != null && last.bits == bits && last.unit == unit) {
+			return last.text;
+		}
+		String text = String.format(Locale.ROOT, "%." + decimals + "f", value) + unit;
+		shown = new Shown(bits, unit, text);
+		return text;
 	}
+
+	/** How far below the highest value the widest typed amount of coins is taken: 100M gives 99.9M, three digits with a point. */
+	private static final float WIDEST_COINS_SHARE = 0.999f;
+
+	/**
+	 * The texts that may be the widest the slider shows, for the column its value keeps (formatted, so not every frame): the lowest and highest
+	 * value, the word at 0 where the range reaches it ("Off") and for coins the longest typed amount. A value between them has no more characters;
+	 * its digits may be wider, which the slider allows for with the widest digit of its font.
+	 *
+	 * @return the texts, without repeats
+	 */
+	public List<String> widestTexts() {
+		float low = min();
+		float high = max();
+		Set<String> texts = new LinkedHashSet<>();
+		texts.add(low == 0f ? zeroWord() : format(low));
+		texts.add(high == 0f ? zeroWord() : format(high));
+		if (low <= 0f && high >= 0f) {
+			texts.add(zeroWord());
+		}
+		if (coins) {
+			texts.add(format(rounded(high * WIDEST_COINS_SHARE)));
+		}
+		return List.copyOf(texts);
+	}
+
+	/** A number as last formatted, with the value (its bits) and the unit it was formatted with; one object, so a reader on another thread never sees half of it. */
+	private record Shown(int bits, String unit, String text) {
+	}
+
+	/** The last number formatted: a slider shows its value every frame, and String.format is slow, so the same value is formatted once. */
+	private Shown shown;
 
 	@Override
 	public String valueText() {

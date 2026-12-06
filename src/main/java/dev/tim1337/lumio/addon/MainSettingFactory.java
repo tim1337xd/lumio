@@ -65,8 +65,18 @@ public final class MainSettingFactory implements SettingFactory {
 	}
 
 	@Override
+	public <E extends Enum<E>> Choice<E> choice(String key, Component label, E defaultValue, Function<E, Component> names, Choice.Style style, List<E> options) {
+		return new EnumSetting<>(key, label, defaultValue, names, styleOf(style), options);
+	}
+
+	@Override
 	public <E extends Enum<E>> Choice<E> derivedChoice(String key, Component label, E defaultValue, Function<E, Component> names, Choice.Style style, Supplier<E> read, Consumer<E> write) {
 		return new DerivedEnumSetting<>(key, label, defaultValue, names, styleOf(style), read, write);
+	}
+
+	@Override
+	public Toggle derivedToggle(String key, Component label, java.util.function.BooleanSupplier read, Consumer<Boolean> write) {
+		return new dev.tim1337.lumio.config.setting.DerivedBooleanSetting(key, label, read, write);
 	}
 
 	@Override
@@ -81,7 +91,9 @@ public final class MainSettingFactory implements SettingFactory {
 
 	@Override
 	public Action action(String key, Component label, Component buttonText, boolean destructive, Runnable action) {
-		return new ButtonSetting(key, label, buttonText, destructive, action);
+		ButtonSetting button = new ButtonSetting(key, label, buttonText, destructive, action);
+		// what cannot be undone never runs on one click
+		return destructive ? button.confirm(ButtonSetting.CLICK_AGAIN) : button;
 	}
 
 	@Override
@@ -110,5 +122,10 @@ public final class MainSettingFactory implements SettingFactory {
 	@Override
 	public InfoLine info(String key, Component label, Supplier<String> text) {
 		return new InfoSetting(key, label, text);
+	}
+
+	@Override
+	public dev.tim1337.lumio.api.setting.PreviewRow preview(String key, Component label, int height, dev.tim1337.lumio.api.setting.PreviewRow.Painter painter) {
+		return new dev.tim1337.lumio.config.setting.AddonPreviewSetting(key, label, height, painter);
 	}
 }

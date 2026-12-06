@@ -2,12 +2,15 @@ package dev.tim1337.lumio.ui.controls;
 
 import dev.tim1337.lumio.api.experimental.draw.Radius;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
+import dev.tim1337.lumio.api.experimental.draw.TextScale;
 import dev.tim1337.lumio.api.experimental.motion.Spring;
 import dev.tim1337.lumio.ui.Control;
 import dev.tim1337.lumio.ui.Ui;
 import dev.tim1337.lumio.ui.UiSounds;
 
 import net.minecraft.network.chat.Component;
+
+import java.util.function.Supplier;
 
 /**
  * A push button with centered text, in the style of the menu's theme: a solid fill with a subtle border on the dark and light themes, neutral
@@ -23,10 +26,14 @@ public final class ButtonControl extends Control {
 	/** The usual height, how much a disabled button is dimmed, and how much lighter a primary button gets on hover and darker while pressed. */
 	private static final int HEIGHT = 22;
 	private static final float DISABLED = 0.4f;
+	/** Half the height of a line of regular text. */
+	private static final float TEXT_HALF_HEIGHT = 4f;
 	private static final float PRIMARY_HOVER = 0.14f;
 	private static final float PRIMARY_PRESSED = 0.12f;
 
-	private final String text;
+	private final Supplier<String> text;
+	/** The size of its text. */
+	private float textScale = TextScale.BODY;
 	private final boolean destructive;
 	private final Runnable action;
 	private boolean pressed;
@@ -35,14 +42,23 @@ public final class ButtonControl extends Control {
 	private int buttonHeight = HEIGHT;
 	private final Spring squash = Spring.bouncy(Spring.DEFAULT);
 
-	/** Whether the button asks for confirmation: the first click shows "Sure?", a second click within a few seconds runs the action. */
-	private boolean confirm;
+	/**
+	 * What the button says while it waits for the confirming second click, or null for one that asks nothing: the first click shows it, a second click
+	 * within a few seconds runs the action; without one the button goes back to its own text.
+	 */
+	private String question;
 	private long armedAt;
 	private static final long ARMED_MS = 4000L;
+	private static final String SURE = "Sure?";
 
 	/** Makes the button ask for confirmation before an action that cannot be undone, such as a reset. */
 	public ButtonControl confirm() {
-		confirm = true;
+		return confirm(SURE);
+	}
+
+	/** Makes the button ask for confirmation with a text of its own ("Click again"). */
+	public ButtonControl confirm(String question) {
+		this.question = question;
 		return this;
 	}
 
@@ -66,14 +82,37 @@ public final class ButtonControl extends Control {
 		}
 	}
 
+	/** Draws the text at the small size, for buttons in narrow columns. */
+	public ButtonControl small() {
+		textScale = TextScale.SMALL;
+		return this;
+	}
+
 	private boolean armed() {
-		return confirm && System.currentTimeMillis() - armedAt < ARMED_MS;
+		return question != null && System.currentTimeMillis() - armedAt < ARMED_MS;
 	}
 
 	public ButtonControl(Component text, boolean destructive, Runnable action) {
-		this.text = text.getString();
+		this(fixed(text.getString()), destructive, action);
+	}
+
+	/** @param text the button's text, read when drawn, such as a number that changes */
+	public ButtonControl(Supplier<String> text, boolean destructive, Runnable action) {
+		this.text = text;
 		this.destructive = destructive;
 		this.action = action;
+	}
+
+	private static Supplier<String> fixed(String text) {
+		return () -> text;
+	}
+
+	private void drawText(Ui ui, String shown, int color) {
+		if (textScale == TextScale.BODY) {
+			ui.textCentered(shown, x + width / 2, y + height / 2, color);
+		} else {
+			ui.textAtScaled(shown, x + (width - ui.widthScaled(shown, textScale)) / 2f, y + height / 2f - TEXT_HALF_HEIGHT * textScale, textScale, color);
+		}
 	}
 
 	@Override
@@ -89,7 +128,9 @@ public final class ButtonControl extends Control {
 	@Override
 	public int inlineWidth(Ui ui, int available) {
 		// at least as wide as the Edit button next to a switch, so buttons with short labels (Edit, Play) share one size
-		return Math.min(available, Math.max(56, ui.width(text) + 28));
+		// and wide enough for its question, so it keeps its width while that shows
+		int widest = question == null ? ui.width(text.get()) : Math.max(ui.width(text.get()), ui.width(question));
+		return Math.min(available, Math.max(56, widest + 28));
 	}
 
 	@Override
@@ -109,7 +150,7 @@ public final class ButtonControl extends Control {
 		if (primary) {
 			int fill = Ui.mix(Ui.mix(ui.accent, 0xFFFFFFFF, PRIMARY_HOVER * h), 0xFF000000, PRIMARY_PRESSED * Math.min(1f, down));
 			ui.rounded(x, y, width, height, Radius.SM, Ui.withOpacity(fill, fade));
-			ui.textCentered(text, x + width / 2, y + height / 2, Ui.withOpacity(0xFFFFFFFF, fade));
+			drawText(ui, text.get(), Ui.withOpacity(0xFFFFFFFF, fade));
 			pose.popMatrix();
 			return;
 		}
@@ -123,7 +164,7 @@ public final class ButtonControl extends Control {
 			ui.rounded(x, y, width, height, Radius.SM, Ui.withOpacity(ui.palette.hover(), Math.min(1f, down)));
 		}
 		boolean armed = armed();
-		ui.textCentered(armed ? "Sure?" : text, x + width / 2, y + height / 2, Ui.withOpacity(destructive || armed ? ui.palette.coloredText(DESTRUCTIVE) : ui.palette.text(), fade));
+		drawText(ui, armed ? question : text.get(), Ui.withOpacity(destructive || armed ? ui.palette.coloredText(DESTRUCTIVE) : ui.palette.text(), fade));
 		pose.popMatrix();
 	}
 
@@ -142,7 +183,7 @@ public final class ButtonControl extends Control {
 	public void mouseReleased(double mouseX, double mouseY) {
 		boolean fire = pressed && contains(mouseX, mouseY);
 		pressed = false;
-		if (fire && confirm && !armed()) {
+		if (fire && question != null && !armed()) {
 			armedAt = System.currentTimeMillis(); // ask first; the next click runs the action
 			return;
 		}

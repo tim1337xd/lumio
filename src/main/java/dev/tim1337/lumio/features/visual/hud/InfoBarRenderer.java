@@ -1,11 +1,12 @@
 package dev.tim1337.lumio.features.visual.hud;
 
 import dev.tim1337.lumio.ModFeatures;
+import dev.tim1337.lumio.api.experimental.draw.BoldText;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
+import dev.tim1337.lumio.api.experimental.draw.TextMeasures;
 import dev.tim1337.lumio.api.experimental.motion.AnimClock;
 import dev.tim1337.lumio.api.experimental.motion.Spring;
 import dev.tim1337.lumio.features.music.MusicFeature;
-import dev.tim1337.lumio.hud.HudFit;
 import dev.tim1337.lumio.ui.HudStyle;
 import dev.tim1337.lumio.ui.Ui;
 
@@ -25,44 +26,39 @@ import java.util.Locale;
 final class InfoBarRenderer {
 	// Sizes in GUI pixels at size 1, from the mockups at about 0.63 of their pixels.
 	private static final int HEIGHT = 24;
-	private static final float PAD = 9f;
-	/** Between two segments, with a thin divider in its middle. */
-	private static final float GAP = 8f;
+	private static final float PAD = InfoBarLayout.PAD;
+	private static final float GAP = InfoBarLayout.GAP;
 	private static final float DIVIDER_HEIGHT = 10f;
 	private static final float BOX_RADIUS = 6f;
-	private static final int ICON = 8;
-	private static final float ICON_GAP = 4f;
+	private static final int ICON = InfoBarLayout.ICON;
+	private static final float ICON_GAP = InfoBarLayout.ICON_GAP;
 	/** The value's top above the middle of the bar. */
 	private static final float TEXT_RISE = 4f;
-	private static final float UNIT_SCALE = 0.72f;
-	private static final float UNIT_GAP = 3f;
-	private static final int COVER = 13;
-	private static final float COVER_GAP = 5f;
-	private static final float SONG_MAX = 96f;
-	/** With the lyrics in the bar, the song segment keeps its set width while music plays, lines or not; on a narrow screen no less than this. */
-	private static final float SONG_LEAST = 60f;
+	private static final float UNIT_SCALE = InfoBarLayout.UNIT_SCALE;
+	private static final float UNIT_GAP = InfoBarLayout.UNIT_GAP;
+	private static final int COVER = InfoBarLayout.COVER;
+	private static final float COVER_GAP = InfoBarLayout.COVER_GAP;
 	private static final float SONG_BAR = 1.5f;
 	private static final float SONG_BAR_GAP = 1.2f;
 	private static final float SONG_BAR_HEIGHT = 7.5f;
 	private static final float CHIP_HEIGHT = 20f;
-	private static final float CHIP_PAD = 7f;
-	private static final float CHIP_GAP = 5f;
-	private static final float MINIMAL_GAP = 12f;
+	private static final float CHIP_PAD = InfoBarLayout.CHIP_PAD;
+	private static final float CHIP_GAP = InfoBarLayout.CHIP_GAP;
+	private static final float MINIMAL_GAP = InfoBarLayout.MINIMAL_GAP;
 	/** The haze behind the minimal bar: how dark at its middle, and how far past a segment it fades out. */
 	private static final float HAZE = 0.55f;
 	private static final float HAZE_SIDE = 28f;
 	private static final float HAZE_HEIGHT = 6f;
-	private static final float STACK_WIDTH = 132f;
 	private static final float STACK_ROW = 16f;
 	private static final float STACK_SONG_ROW = 18f;
-	private static final float STACK_PAD_X = 8f;
+	private static final float STACK_PAD_X = InfoBarLayout.STACK_PAD_X;
 	private static final float STACK_PAD_Y = 5f;
-	private static final float STACK_ICON_COLUMN = 10f;
-	private static final float STACK_LABEL_GAP = 6f;
+	private static final float STACK_ICON_COLUMN = InfoBarLayout.STACK_ICON_COLUMN;
+	private static final float STACK_LABEL_GAP = InfoBarLayout.STACK_LABEL_GAP;
 	private static final float STACK_DIVIDER = 5f;
-	private static final int STACK_COVER = 14;
-	private static final float STACK_LABEL_SCALE = 0.9f;
-	/** Margin the bar keeps from the screen edges. */
+	private static final int STACK_COVER = InfoBarLayout.STACK_COVER;
+	private static final float STACK_LABEL_SCALE = InfoBarLayout.STACK_LABEL_SCALE;
+	/** Margin the bar at its widest leaves at both sides of the screen: beyond that its elements give way. */
 	private static final float SCREEN_MARGIN = 4f;
 	private static final float PREVIEW_MARGIN = 10f;
 
@@ -78,6 +74,8 @@ final class InfoBarRenderer {
 	private static final float DIVIDER_ALPHA = 0.14f;
 	private static final float UNIT_ALPHA = 0.5f;
 	private static final float ICON_ALPHA = 0.7f;
+	/** A segment this much narrower than its content is still growing. */
+	private static final float GROWING = 0.5f;
 	private static final float LABEL_ALPHA = 0.62f;
 	private static final int SHADOW = 0x8C000000;
 
@@ -98,39 +96,40 @@ final class InfoBarRenderer {
 	private final Spring[] width = new Spring[InfoBarSegment.MOST];
 	/** Shown warning state per segment, from 0 (fine) to 2 (bad), moving towards the value's state over {@link #COLOR_SECONDS}. */
 	private final float[] shownLevel = new float[InfoBarSegment.MOST];
-	/** Measured per segment: its content width, the value's width with digits in equal cells, and where each character of the value goes. */
-	private final float[] contentWidth = new float[InfoBarSegment.MOST];
-	private final float[] valueWidth = new float[InfoBarSegment.MOST];
-	private final float[] unitWidth = new float[InfoBarSegment.MOST];
-	private final float[][] charX = new float[InfoBarSegment.MOST][];
+	private final InfoBarLayout layout = new InfoBarLayout();
+	private final InfoBarLayout.Input input;
+	/** Measured per segment by the layout: its content width, and the width its value keeps. */
+	private final float[] contentWidth = layout.contentWidth;
+	private final float[] valueWidth = layout.valueWidth;
+	private final float[] unitWidth = layout.unitWidth;
+	private final Spring stackWidth = Spring.smooth(InfoBarSlots.RESIZE_SECONDS);
 	/** Per number: the text it had before its last change, where its characters were, and how far the change has rolled in (1 when done). */
 	private final String[] rolledFrom = new String[InfoBarSegment.MOST];
 	private final float[][] rolledFromX = new float[InfoBarSegment.MOST][];
 	private final float[] roll = new float[InfoBarSegment.MOST];
 	private final String[] measuredText = new String[InfoBarSegment.MOST];
-	/** Texts that are too long, shortened to fit, per segment (the area, the song). */
-	private final String[] fitted = new String[InfoBarSegment.MOST];
+	/** The places of a number's characters before it is laid out again, swapped with those it rolls from. */
+	private final float[][] placesBefore = new float[InfoBarSegment.MOST][];
 	private final String[] lowerUnit = new String[InfoBarSegment.MOST];
 	/** The segments in the order of the list, and whether each is switched on. */
-	private final int[] order = new int[InfoBarSegment.MOST];
+	private final int[] order;
 	private final boolean[] on = new boolean[InfoBarSegment.MOST];
 	private int orderCount;
 	private int orderVersion = -1;
 	private int measuredVersion = -1;
 	private float measuredZoom = -1f;
 	private float measuredSongWidth = -1f;
-	/** How much the song segment gives up so the bar fits on the screen; the other segments never shrink. */
-	private float songCut;
+	private int measuredShown;
+	private int measuredOrder = -1;
+	private float measuredRoom = -1f;
+	private int measuredGeneration = -1;
+	/** The world the measured values are from: the widths held for another one's are forgotten. */
+	private int measuredWorld;
 	/** Where the song segment was drawn last, from its left to its right edge, in the bar's units; NaN when it was not. */
 	private float songLeft = Float.NaN;
 	private float songRight = Float.NaN;
 	private int measuredOptions = -1;
 	private InfoBarFeature.Style measuredStyle;
-	private float digitWidth;
-	private static final String ZERO = "0";
-	private float measuredZero = -1f;
-	/** The values' slots, held while a value narrows. */
-	private final InfoBarSlots slots = new InfoBarSlots(InfoBarSegment.MOST);
 	private float lineTop = 60f;
 	private String songPrevious = "";
 	private String songShown = "";
@@ -138,17 +137,16 @@ final class InfoBarRenderer {
 	private int lastTpsLevel;
 	private float pulse = 1f;
 	private final int[] bounds = new int[4];
-	/** How much the bar in game is shrunk to fit the screen (1: not at all). */
-	private float autoFit = 1f;
 	private float radius = BOX_RADIUS;
 
 	InfoBarRenderer(InfoBarFeature bar, InfoBarValues values) {
 		this.bar = bar;
 		this.values = values;
+		input = new InfoBarLayout.Input(values.text, values.unit);
+		order = input.order;
 		for (int i = 0; i < InfoBarSegment.MOST; i++) {
 			presence[i] = Spring.smooth(Spring.DEFAULT);
 			width[i] = Spring.smooth(InfoBarSlots.RESIZE_SECONDS);
-			fitted[i] = "";
 			lowerUnit[i] = "";
 			rolledFrom[i] = "";
 			measuredText[i] = "";
@@ -158,21 +156,16 @@ final class InfoBarRenderer {
 
 	/** @return the x on screen of the song segment's right edge as last drawn in game, or NaN when it was not drawn */
 	float songEdgeX() {
-		return Float.isNaN(songRight) ? Float.NaN : bounds[0] + songRight * bar.scale() * autoFit;
+		return Float.isNaN(songRight) ? Float.NaN : bounds[0] + songRight * bar.scale();
 	}
 
 	/** @return the width the song segment would have with its right edge at an x on screen, in the bar's own GUI pixels */
 	float songWidthTo(float x) {
-		return Float.isNaN(songLeft) ? 0f : (x - bounds[0]) / Math.max(0.01f, bar.scale() * autoFit) - songLeft;
+		return Float.isNaN(songLeft) ? 0f : (x - bounds[0]) / Math.max(0.01f, bar.scale()) - songLeft;
 	}
 
 	int[] bounds() {
 		return bounds;
-	}
-
-	/** @return how much the bar in game is shrunk now to fit the screen (1: not at all) */
-	float autoFit() {
-		return autoFit;
 	}
 
 	float radius() {
@@ -181,7 +174,7 @@ final class InfoBarRenderer {
 
 	// ----------------------------------------------------------------------------------------------------------- frame
 
-	/** Draws the bar with its top centered at the point, at its size, kept on screen. @param hud whether this is the bar in game, which sets its bounds */
+	/** Draws the bar with its top centered at the point, at its size. @param hud whether this is the bar in game, which sets its bounds */
 	void render(GuiGraphicsExtractor graphics, float centerX, float top, boolean hud) {
 		float s = bar.scale();
 		float zoom = Ui.zoom();
@@ -198,13 +191,8 @@ final class InfoBarRenderer {
 				}
 				return;
 			}
-			if (hud) {
-				// never wider than 90 % of the screen: smaller on a small screen or a large GUI scale, its own size again when there is room
-				autoFit = HudFit.shrink(w * s, h * s, graphics.guiWidth(), graphics.guiHeight(), HudFit.INFO_BAR_WIDTH_SHARE, 1f);
-				s *= autoFit;
-			}
-			// kept on screen, also when its width changes in a corner
-			float left = Mth.clamp(centerX - w * s / 2f, SCREEN_MARGIN, Math.max(SCREEN_MARGIN, graphics.guiWidth() - SCREEN_MARGIN - w * s));
+			// where the player placed it: it grows from its middle, also past the screen's edge
+			float left = centerX - w * s / 2f;
 			if (hud) {
 				bounds[0] = Math.round(left);
 				bounds[1] = Math.round(top);
@@ -261,9 +249,9 @@ final class InfoBarRenderer {
 		measure(ui);
 		InfoBarFeature.Style style = bar.style();
 		songWidthNow(ui, style);
-		songCut = songCut(style);
+		stackWidth.follow(layout.stackWidth, dt);
 		for (int i = 0; i < InfoBarSegment.count(); i++) {
-			float target = on[i] && values.available[i] ? 1f : 0f;
+			float target = input.shown[i] && !layout.crowdedOut(i) ? 1f : 0f;
 			if (animated) {
 				presence[i].step(target, dt);
 				width[i].step(shownWidth(i), dt);
@@ -300,13 +288,13 @@ final class InfoBarRenderer {
 				int i = order[k];
 				h += (i == SONG ? STACK_SONG_ROW + STACK_DIVIDER : STACK_ROW) * presence[i].value();
 			}
-			size[0] = anyShown() ? STACK_WIDTH : 0f;
+			size[0] = anyShown() ? stackWidth.value() : 0f;
 			size[1] = h;
 			return size;
 		}
-		float gap = style == InfoBarFeature.Style.CHIPS ? CHIP_GAP : style == InfoBarFeature.Style.MINIMAL ? MINIMAL_GAP : GAP;
-		float pad = style == InfoBarFeature.Style.BOX || style == InfoBarFeature.Style.PILL ? PAD : 0f;
-		float chipPad = style == InfoBarFeature.Style.CHIPS ? 2 * CHIP_PAD : 0f;
+		float gap = InfoBarLayout.gap(style);
+		float pad = InfoBarLayout.pad(style);
+		float chipPad = InfoBarLayout.chipPad(style);
 		float total = 0f;
 		float shown = 0f;
 		for (int k = 0; k < orderCount; k++) {
@@ -320,32 +308,9 @@ final class InfoBarRenderer {
 		return size;
 	}
 
-	/** @return the width a segment is drawn at: its content's, the song's less what it gives up on a narrow screen */
+	/** @return the width a segment is drawn at: its content's, the song's no more than the others leave it */
 	private float shownWidth(int i) {
-		return i == SONG ? Math.max(0f, contentWidth[i] - songCut) : contentWidth[i];
-	}
-
-	/**
-	 * @return how much the song segment gives up so the bar fits on the screen: if the bar at its full width would be wider than the screen, the song
-	 *         shrinks, never the other segments, and never below the least width
-	 */
-	private float songCut(InfoBarFeature.Style style) {
-		if (style == InfoBarFeature.Style.STACKED || !on[SONG] || !values.available[SONG]) {
-			return 0f;
-		}
-		float gap = style == InfoBarFeature.Style.CHIPS ? CHIP_GAP : style == InfoBarFeature.Style.MINIMAL ? MINIMAL_GAP : GAP;
-		float pad = style == InfoBarFeature.Style.BOX || style == InfoBarFeature.Style.PILL ? PAD : 0f;
-		float chipPad = style == InfoBarFeature.Style.CHIPS ? 2 * CHIP_PAD : 0f;
-		float wanted = 2 * pad - gap;
-		for (int k = 0; k < orderCount; k++) {
-			int i = order[k];
-			if (on[i] && values.available[i]) {
-				wanted += contentWidth[i] + chipPad + gap;
-			}
-		}
-		var window = Minecraft.getInstance().getWindow();
-		float room = (window.getGuiScaledWidth() - 2 * SCREEN_MARGIN) / Math.max(0.01f, bar.scale());
-		return Mth.clamp(wanted - room, 0f, Math.max(0f, contentWidth[SONG] - SONG_LEAST));
+		return i == SONG ? Math.min(contentWidth[i], layout.songMost) : contentWidth[i];
 	}
 
 	private boolean anyShown() {
@@ -398,59 +363,57 @@ final class InfoBarRenderer {
 			| (ModFeatures.MUSIC.barLyricsShown() ? 32 : 0);
 	}
 
+	/** Lays the bar out again when something it depends on changed: a value, what is shown, the room, the font or size, or when a held slot may narrow. */
 	private void measure(Ui ui) {
 		InfoBarFeature.Style style = bar.style();
 		int options = optionsKey();
 		float zoom = Ui.zoom();
 		long now = System.currentTimeMillis();
-		// the font (Inter or Minecraft) shows in the width of a digit: another font is measured again at once
-		float zero = ui.boldWidthScaled(ZERO, 1f);
+		float room = (Minecraft.getInstance().getWindow().getGuiScaledWidth() - 2 * SCREEN_MARGIN) / Math.max(0.01f, bar.scale());
+		int shown = 0;
+		for (int i = 0; i < InfoBarSegment.count(); i++) {
+			input.shown[i] = on[i] && values.available[i];
+			shown |= input.shown[i] ? 1 << i : 0;
+		}
 		boolean sameLook = zoom == measuredZoom && style == measuredStyle && options == measuredOptions && bar.songWidth() == measuredSongWidth
-			&& zero == measuredZero;
-		measuredZero = zero;
-		// measured again when a text changed, or when a held slot may narrow now
-		if (values.textVersion == measuredVersion && sameLook && now < slots.nextChange()) {
+			&& TextMeasures.generation() == measuredGeneration && values.world == measuredWorld;
+		if (values.textVersion == measuredVersion && sameLook && shown == measuredShown && room == measuredRoom && orderVersion == measuredOrder
+			&& now < layout.nextChange()) {
 			return;
 		}
 		if (!sameLook) {
-			slots.reset();
+			layout.reset();
 		}
 		measuredVersion = values.textVersion;
 		measuredZoom = zoom;
 		measuredStyle = style;
 		measuredOptions = options;
 		measuredSongWidth = bar.songWidth();
-		digitWidth = 0f;
-		for (char c = '0'; c <= '9'; c++) {
-			digitWidth = Math.max(digitWidth, ui.boldWidthScaled(CHARS[c], 1f));
-		}
-		boolean minimal = style == InfoBarFeature.Style.MINIMAL;
+		measuredGeneration = TextMeasures.generation();
+		measuredWorld = values.world;
+		measuredShown = shown;
+		measuredRoom = room;
+		measuredOrder = orderVersion;
+		input.orderCount = orderCount;
+		input.style = style;
+		input.fpsLine = bar.fpsLine();
+		input.pingBars = bar.pingBars();
+		input.pingNumber = bar.pingNumber();
+		input.lyricRoom = ModFeatures.MUSIC.barLyricsShown() ? barTextRoom(style) : -1f;
+		input.levelBars = MusicFeature.levelBarsWidth(SONG_BAR, SONG_BAR_GAP);
+		input.room = room;
+		rememberPlaces();
+		layout.layOut((text, scale, bold) -> bold ? ui.boldWidthScaled(text, scale) : ui.widthScaled(text, scale), input, now);
 		for (int i = 0; i < InfoBarSegment.count(); i++) {
-			InfoBarSegment segment = InfoBarSegment.of(i);
-			String text = values.text[i];
-			String unit = values.unit[i];
-			lowerUnit[i] = unit.toLowerCase(Locale.ROOT);
-			unitWidth[i] = unit.isEmpty() ? 0f : ui.boldWidthScaled(minimal ? lowerUnit[i] : unit, UNIT_SCALE);
-			if (tabular(segment)) {
-				rememberRoll(i, text);
-				charX[i] = layoutDigits(ui, text, i, now);
-			} else if (segment == InfoBarSegment.SONG && ModFeatures.MUSIC.barLyricsShown()) {
-				// the song and its lines share one fixed width, so the bar never changes size with them
-				valueWidth[i] = style == InfoBarFeature.Style.STACKED ? stackedRoom(ui, segment) : barTextRoom(style);
-			} else {
-				float max = style == InfoBarFeature.Style.STACKED ? stackedRoom(ui, segment)
-					: segment == InfoBarSegment.SONG ? SONG_MAX : segment.widest;
-				String fit = fit(ui, text, max);
-				if (segment == InfoBarSegment.SONG && !fit.equals(songShown)) {
-					songPrevious = songShown;
-					songShown = fit;
-					songFade = songPrevious.isEmpty() ? 1f : 0f;
-				}
-				fitted[i] = fit;
-				// a text that gets shorter (a song, an area) keeps its room until the shorter one held
-				valueWidth[i] = slots.hold(i, ui.boldWidthScaled(fit, 1f), now);
+			lowerUnit[i] = values.unit[i].toLowerCase(Locale.ROOT);
+			if (InfoBarLayout.tabular(InfoBarSegment.of(i))) {
+				startRoll(i);
 			}
-			contentWidth[i] = minimal ? minimalWidth(segment, i) : style == InfoBarFeature.Style.STACKED ? 0f : contentWidth(segment, i);
+		}
+		if (input.lyricRoom < 0f && !layout.text[SONG].equals(songShown)) {
+			songPrevious = songShown;
+			songShown = layout.text[SONG];
+			songFade = songPrevious.isEmpty() ? 1f : 0f;
 		}
 	}
 
@@ -470,112 +433,45 @@ final class InfoBarRenderer {
 		}
 		float full = barTextRoom(style);
 		valueWidth[SONG] = ModFeatures.MUSIC.barLyrics().wantedRoom(ui, full);
-		contentWidth[SONG] = style == InfoBarFeature.Style.MINIMAL ? minimalWidth(InfoBarSegment.SONG, SONG) : contentWidth(InfoBarSegment.SONG, SONG);
+		contentWidth[SONG] = layout.content(input, SONG, valueWidth[SONG]);
 	}
 
 	/** @return the room of the song's text as drawn: less what the segment gives up on a narrow screen, and while it grows or shrinks, what it has so far */
 	private float songRoom() {
-		float room = valueWidth[SONG] - songCut;
+		float room = valueWidth[SONG] - Math.max(0f, contentWidth[SONG] - shownWidth(SONG));
 		if (bar.style() != InfoBarFeature.Style.STACKED && ModFeatures.MUSIC.barLyricsShown()) {
 			room = Math.min(room, width[SONG].value() - (contentWidth[SONG] - valueWidth[SONG]));
 		}
 		return Math.max(0f, room);
 	}
 
-	/** @return the room for a text value in a row of the stacked style, beside its label (or beside the cover and bars for the song) */
-	private static float stackedRoom(Ui ui, InfoBarSegment segment) {
-		float inner = STACK_WIDTH - 2 * STACK_PAD_X;
-		if (segment == InfoBarSegment.SONG) {
-			return inner - STACK_COVER - STACK_LABEL_GAP - MusicFeature.levelBarsWidth(SONG_BAR, SONG_BAR_GAP) - STACK_LABEL_GAP;
+	/** Keeps where the characters of the numbers are before they are laid out again, so a change can roll in. The arrays are made once and reused. */
+	private void rememberPlaces() {
+		for (int i = 0; i < InfoBarSegment.count(); i++) {
+			float[] at = layout.charX[i];
+			if (at == null) {
+				continue;
+			}
+			if (placesBefore[i] == null || placesBefore[i].length < at.length) {
+				placesBefore[i] = new float[at.length];
+			}
+			System.arraycopy(at, 0, placesBefore[i], 0, at.length);
 		}
-		float label = ui.widthScaled(segment.label, STACK_LABEL_SCALE);
-		// the value is drawn smaller in the rows, so it gets the room at its own size
-		return (inner - STACK_ICON_COLUMN - 2 * STACK_LABEL_GAP - label) / STACK_LABEL_SCALE;
 	}
 
-	/** @return whether the segment's value is a number drawn with its digits in equal cells, so it does not shift as digits change */
-	private static boolean tabular(InfoBarSegment segment) {
-		return switch (segment.kind) {
-			case CLOCK, FPS, PING, TPS, COORDS, MEMORY, CPS -> true;
-			default -> segment.digits;
-		};
-	}
-
-	/**
-	 * Before a number is laid out again: if its text changed, keeps the old text and where its characters were, so the change can roll in. The
-	 * arrays are made once per segment and reused.
-	 */
-	private void rememberRoll(int i, String text) {
+	/** After a number is laid out again: if its text changed, the old one rolls out from where its characters were. */
+	private void startRoll(int i) {
 		String before = measuredText[i];
+		String text = layout.text[i];
 		measuredText[i] = text;
-		if (before.isEmpty() || before.equals(text) || charX[i] == null || !ModFeatures.MENU.animations()) {
+		if (before.isEmpty() || before.equals(text) || placesBefore[i] == null || !ModFeatures.MENU.animations()) {
 			return;
 		}
-		if (rolledFromX[i] == null || rolledFromX[i].length < charX[i].length) {
-			rolledFromX[i] = new float[charX[i].length];
-		}
-		System.arraycopy(charX[i], 0, rolledFromX[i], 0, charX[i].length);
+		float[] free = rolledFromX[i];
+		rolledFromX[i] = placesBefore[i];
+		placesBefore[i] = free;
 		rolledFrom[i] = before;
 		roll[i] = 0f;
-	}
-
-	/**
-	 * @return the x of every character of a number, digits in cells of the widest digit, right-aligned in the number's slot (the room of its usual
-	 *         largest value, held while it narrows); sets its width to the slot's
-	 */
-	private float[] layoutDigits(Ui ui, String text, int i, long now) {
-		float[] at = charX[i] != null && charX[i].length >= text.length() ? charX[i] : new float[Math.max(8, text.length())];
-		float x = 0f;
-		for (int c = 0; c < text.length(); c++) {
-			char ch = text.charAt(c);
-			at[c] = x;
-			x += charWidth(ui, ch);
-		}
-		String template = InfoBarSlots.template(InfoBarSegment.of(i).kind, text);
-		float reserved = 0f;
-		for (int c = 0; c < template.length(); c++) {
-			reserved += charWidth(ui, template.charAt(c));
-		}
-		float slot = slots.hold(i, Math.max(x, reserved), now);
-		float shift = slot - x;
-		for (int c = 0; c < text.length(); c++) {
-			at[c] += shift;
-		}
-		valueWidth[i] = slot;
-		return at;
-	}
-
-	private float charWidth(Ui ui, char ch) {
-		return Character.isDigit(ch) ? digitWidth : ch < CHARS.length ? ui.boldWidthScaled(CHARS[ch], 1f) : 0f;
-	}
-
-	private static String fit(Ui ui, String text, float max) {
-		if (ui.boldWidthScaled(text, 1f) <= max) {
-			return text;
-		}
-		String cut = text;
-		while (!cut.isEmpty() && ui.boldWidthScaled(cut + "...", 1f) > max) {
-			cut = cut.substring(0, cut.length() - 1);
-		}
-		return cut.stripTrailing() + "...";
-	}
-
-	private float contentWidth(InfoBarSegment segment, int i) {
-		float unit = unitWidth[i] > 0f ? UNIT_GAP + unitWidth[i] : 0f;
-		return switch (segment.kind) {
-			case FPS -> valueWidth[i] + unit + (bar.fpsLine() ? InfoBarSigns.LINE_GAP + InfoBarSigns.LINE_WIDTH : 0f);
-			case PING -> (bar.pingBars() ? InfoBarSigns.SIGNALS_WIDTH : 0f) + (bar.pingBars() && bar.pingNumber() ? ICON_GAP : 0f)
-				+ (bar.pingNumber() ? valueWidth[i] + unit : 0f);
-			case TPS -> InfoBarSigns.DOT + ICON_GAP + valueWidth[i] + unit;
-			case SONG -> COVER + COVER_GAP + valueWidth[i] + COVER_GAP + MusicFeature.levelBarsWidth(SONG_BAR, SONG_BAR_GAP);
-			case MEMORY, CPS -> valueWidth[i] + unit;
-			default -> ICON + ICON_GAP + valueWidth[i] + unit;
-		};
-	}
-
-	private float minimalWidth(InfoBarSegment segment, int i) {
-		float unit = unitWidth[i] > 0f && (segment != InfoBarSegment.PING || bar.pingNumber()) ? UNIT_GAP + unitWidth[i] : 0f;
-		return valueWidth[i] + unit;
 	}
 
 	// ----------------------------------------------------------------------------------------------------------- drawing
@@ -682,10 +578,10 @@ final class InfoBarRenderer {
 			} else {
 				drawValue(ui, i, x, valueTop, Ui.withOpacity(color, alpha), true);
 				float unit = unitWidth[i];
-				if (unit > 0f && (segment != InfoBarSegment.PING || bar.pingNumber())) {
-					float ux = x + valueWidth[i] + UNIT_GAP;
+				if (unit > 0f) {
+					float ux = x + layout.unitX[i] + UNIT_GAP;
 					float uy = Ui.unitTop(valueTop, 1f, UNIT_SCALE);
-					ui.textAtScaledBold(lowerUnit[i], ux + 0.5f, uy + 0.7f, UNIT_SCALE, Ui.withOpacity(SHADOW, alpha));
+					BoldText.shadow(ui, lowerUnit[i], ux + 0.5f, uy + 0.7f, UNIT_SCALE, Ui.withOpacity(SHADOW, alpha), Ui.withOpacity(0xFFFFFFFF, 0.6f * alpha));
 					ui.textAtScaledBold(lowerUnit[i], ux, uy, UNIT_SCALE, Ui.withOpacity(0xFFFFFFFF, 0.6f * alpha));
 				}
 			}
@@ -748,7 +644,7 @@ final class InfoBarRenderer {
 					Ui.withOpacity(HudStyle.text(), LABEL_ALPHA * alpha));
 				boolean ping = segment == InfoBarSegment.PING;
 				String unit = ping ? lowerUnit[i] : segment == InfoBarSegment.COORDS ? values.unit[i] : "";
-				float unitRoom = unit.isEmpty() ? 0f : UNIT_GAP + ui.boldWidthScaled(unit, STACK_LABEL_SCALE);
+				float unitRoom = unitWidth[i] > 0f ? UNIT_GAP + unitWidth[i] : 0f;
 				float right = w - STACK_PAD_X;
 				float valueX = right - unitRoom - valueWidth[i] * STACK_LABEL_SCALE;
 				var pose = ui.graphics.pose();
@@ -766,9 +662,9 @@ final class InfoBarRenderer {
 		}
 	}
 
-	/** Draws a segment of a horizontal style, clipped to its current width while it slides in or out. */
+	/** Draws a segment of a horizontal style, clipped to its current width while it slides in or out, or is still growing to a longer text. */
 	private void drawClipped(Ui ui, InfoBarSegment segment, int i, float x, float middle, float slot, float p, float h) {
-		boolean clip = p < 0.999f;
+		boolean clip = p < 0.999f || width[i].value() < shownWidth(i) - GROWING;
 		if (clip) {
 			ui.graphics.enableScissor(Math.round(x) - 1, 0, Math.round(x + slot) + 1, Math.round(h));
 		}
@@ -785,8 +681,8 @@ final class InfoBarRenderer {
 		switch (segment.kind) {
 			case FPS -> {
 				drawValue(ui, i, x, valueTop, Ui.withOpacity(valueColor(i, text), alpha), false);
-				float after = drawUnit(ui, i, x + valueWidth[i], valueTop, alpha);
-				if (bar.fpsLine()) {
+				float after = drawUnit(ui, i, x, valueTop, alpha);
+				if (layout.fpsLine) {
 					InfoBarSigns.fpsLine(ui, values, after + InfoBarSigns.LINE_GAP, middle, lineTop, Ui.withOpacity(indicatorColor(i), alpha));
 				}
 			}
@@ -798,14 +694,14 @@ final class InfoBarRenderer {
 				}
 				if (bar.pingNumber()) {
 					drawValue(ui, i, cursor, valueTop, Ui.withOpacity(valueColor(i, text), alpha), false);
-					drawUnit(ui, i, cursor + valueWidth[i], valueTop, alpha);
+					drawUnit(ui, i, cursor, valueTop, alpha);
 				}
 			}
 			case TPS -> {
 				InfoBarSigns.dot(ui, x + InfoBarSigns.DOT / 2f, middle, indicatorColor(i), alpha);
 				float cursor = x + InfoBarSigns.DOT + ICON_GAP;
 				drawValue(ui, i, cursor, valueTop, Ui.withOpacity(valueColor(i, text), alpha), false);
-				drawUnit(ui, i, cursor + valueWidth[i], valueTop, alpha);
+				drawUnit(ui, i, cursor, valueTop, alpha);
 			}
 			case SONG -> {
 				MusicFeature music = ModFeatures.MUSIC;
@@ -816,13 +712,13 @@ final class InfoBarRenderer {
 			}
 			case MEMORY, CPS -> {
 				drawValue(ui, i, x, valueTop, Ui.withOpacity(text, alpha), false);
-				drawUnit(ui, i, x + valueWidth[i], valueTop, alpha);
+				drawUnit(ui, i, x, valueTop, alpha);
 			}
 			default -> {
 				drawIndicator(ui, segment, i, x + ICON / 2f, middle, alpha);
 				float cursor = x + ICON + ICON_GAP;
 				drawValue(ui, i, cursor, valueTop, Ui.withOpacity(text, alpha), false);
-				drawUnit(ui, i, cursor + valueWidth[i], valueTop, alpha);
+				drawUnit(ui, i, cursor, valueTop, alpha);
 			}
 		}
 	}
@@ -849,23 +745,20 @@ final class InfoBarRenderer {
 
 	/** Draws the value, a number with its digits in equal cells; with a shadow in the minimal style. */
 	private void drawValue(Ui ui, int i, float x, float top, int color, boolean shadow) {
-		InfoBarSegment segment = InfoBarSegment.of(i);
-		if (!tabular(segment)) {
-			if (shadow) {
-				ui.textAtScaledBold(fitted[i], x + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, (color >>> 24) / 255f));
-			}
-			ui.textAtScaledBold(fitted[i], x, top, 1f, color);
+		if (!InfoBarLayout.tabular(InfoBarSegment.of(i))) {
+			drawPieces(ui, i, x, top, color, shadow);
 			return;
 		}
-		String text = values.text[i];
-		float[] at = charX[i];
+		String text = layout.text[i];
+		float[] at = layout.charX[i];
 		if (at == null) {
 			return;
 		}
 		// while a change rolls in, the characters that changed come up from below and the old ones leave upwards; a number that got longer or
 		// shorter moves as a whole, so all of it rolls
 		// in the game's font the new number is there at once: two half-shown numbers over each other smear with a pixel font
-		float in = roll[i] >= 1f || Ui.pixelFont() ? 1f : 1f - (1f - roll[i]) * (1f - roll[i]) * (1f - roll[i]);
+		// and in the Plain style (2026-11-29): each outlined digit leaving or coming stood as a ghost over a bright sky, and the FPS changes all the time
+		float in = roll[i] >= 1f || Ui.pixelFont() || HudStyle.plain() ? 1f : 1f - (1f - roll[i]) * (1f - roll[i]) * (1f - roll[i]);
 		String before = rolledFrom[i];
 		boolean sameLength = before.length() == text.length();
 		if (in < 1f && rolledFromX[i] != null) {
@@ -882,25 +775,44 @@ final class InfoBarRenderer {
 		}
 	}
 
+	/** Draws a text by its words, with its digits in equal cells, so a time in it keeps its width. */
+	private void drawPieces(Ui ui, int i, float x, float top, int color, boolean shadow) {
+		String[] pieces = layout.piece[i];
+		if (pieces == null) {
+			return;
+		}
+		for (int p = 0; p < pieces.length; p++) {
+			String piece = pieces[p];
+			if (InfoBarSlots.isDigit(piece.charAt(0))) {
+				drawChar(ui, piece.charAt(0), x + layout.pieceX[i][p], top, color, shadow);
+				continue;
+			}
+			if (shadow) {
+				BoldText.shadow(ui, piece, x + layout.pieceX[i][p] + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, (color >>> 24) / 255f), color);
+			}
+			ui.textAtScaledBold(piece, x + layout.pieceX[i][p], top, 1f, color);
+		}
+	}
+
 	/** Draws one character of a number at its cell's left edge; a digit sits in the middle of its cell. */
 	private void drawChar(Ui ui, char ch, float x, float top, int color, boolean shadow) {
 		if (ch == ' ' || ch >= CHARS.length) {
 			return;
 		}
 		String glyph = CHARS[ch];
-		float cx = x + (Character.isDigit(ch) ? (digitWidth - ui.boldWidthScaled(glyph, 1f)) / 2f : 0f);
+		float cx = x + (InfoBarSlots.isDigit(ch) ? (layout.digitWidth - ui.boldWidthScaled(glyph, 1f)) / 2f : 0f);
 		if (shadow) {
-			ui.textAtScaledBold(glyph, cx + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, (color >>> 24) / 255f));
+			BoldText.shadow(ui, glyph, cx + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, (color >>> 24) / 255f), color);
 		}
 		ui.textAtScaledBold(glyph, cx, top, 1f, color);
 	}
 
-	/** Draws the small label after a value ("FPS"). @return the x after it */
+	/** Draws the small label after a value ("FPS") that starts at the x. @return the x after both */
 	private float drawUnit(Ui ui, int i, float x, float valueTop, float alpha) {
 		if (unitWidth[i] <= 0f) {
-			return x;
+			return x + valueWidth[i];
 		}
-		float ux = x + UNIT_GAP;
+		float ux = x + layout.unitX[i] + UNIT_GAP;
 		ui.textAtScaledBold(values.unit[i], ux, Ui.unitTop(valueTop, 1f, UNIT_SCALE), UNIT_SCALE, Ui.withOpacity(HudStyle.text(), UNIT_ALPHA * alpha));
 		return ux + unitWidth[i];
 	}
@@ -917,12 +829,12 @@ final class InfoBarRenderer {
 		float in = songFade * songFade * (3f - 2f * songFade);
 		if (in < 1f && !songPrevious.isEmpty()) {
 			if (shadow) {
-				ui.textAtScaledBold(songPrevious, x + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, alpha * (1f - in)));
+				BoldText.shadow(ui, songPrevious, x + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, alpha * (1f - in)), Ui.withOpacity(color, alpha * (1f - in)));
 			}
 			ui.textAtScaledBold(songPrevious, x, top, 1f, Ui.withOpacity(color, alpha * (1f - in)));
 		}
 		if (shadow) {
-			ui.textAtScaledBold(songShown, x + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, alpha * in));
+			BoldText.shadow(ui, songShown, x + 0.5f, top + 0.7f, 1f, Ui.withOpacity(SHADOW, alpha * in), Ui.withOpacity(color, alpha * in));
 		}
 		ui.textAtScaledBold(songShown, x, top, 1f, Ui.withOpacity(color, alpha * in));
 	}

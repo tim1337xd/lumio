@@ -93,12 +93,18 @@ public abstract class AddonFeature implements FeatureView {
 		handle.iconName(name);
 	}
 
-	/** Makes another feature a part of this one: its settings show on this feature's page, and it is on while this one is. */
+	/**
+	 * Makes another feature a part of this one: its settings show on this feature's page. This one is on while any of its parts is; switched off and on
+	 * again, it brings back the parts that were on.
+	 */
 	protected final void addChild(AddonFeature child) {
 		handle.addChild(child);
 	}
 
-	/** Lists a key of the feature on its page, in its Keys group, where the player can change it. */
+	/**
+	 * Lists a key of the feature on its page, in its Keys group, where the player can change it. Added again for another place, it stays one row,
+	 * which acts and is checked for conflicts in both.
+	 */
 	protected final void addKey(KeyMapping mapping, KeyPlace place) {
 		handle.addKey(mapping, place);
 	}
@@ -187,8 +193,18 @@ public abstract class AddonFeature implements FeatureView {
 		return false;
 	}
 
-	/** @return whether the feature's page shows its groups as tabs even when there are few */
+	/** @return whether the feature's page shows its groups as tabs, one at a time, instead of as sections under each other; only for a very long page */
 	public boolean alwaysTabbed() {
+		return false;
+	}
+
+	/**
+	 * @return nothing that is asked any more: the groups of a feature's settings always stand under each other as sections, unless {@link #alwaysTabbed} asks for tabs
+	 * @since 1.37.0
+	 * @deprecated has no effect; it goes with the next major version
+	 */
+	@Deprecated
+	public boolean neverTabbed() {
 		return false;
 	}
 

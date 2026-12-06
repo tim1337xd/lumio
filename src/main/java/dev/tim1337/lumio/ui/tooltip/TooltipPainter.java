@@ -56,6 +56,8 @@ public final class TooltipPainter {
 	private static final long LINES_MILLIS = 250L;
 	/** How long after a frame's tooltip the wheel still belongs to it. */
 	private static final long WHEEL_MILLIS = 200L;
+	/** A tooltip gone for longer was closed: an item with other data is another one then. A menu the server opens again in between takes less. */
+	private static final long BREAK_MILLIS = 500L;
 	/**
 	 * The frame is dense, so that the game's colors read over any world. It is painted and not a pane of real glass, which would take away the blur the game puts behind an open screen
 	 * while a tooltip is shown.
@@ -82,7 +84,8 @@ public final class TooltipPainter {
 	private static ItemStack linesFor;
 	/** The slot the lines were made for: equal items in two slots (the face-down cards of a game) may get other lines. */
 	private static Slot linesSlot;
-	private static ItemStack scrollItem;
+	private static TooltipItem scrollItem;
+	private static ItemStack scrollStack;
 	private static long linesAt;
 	private static List<TooltipLine> lines = NO_LINES;
 	private static long drawnAt;
@@ -216,12 +219,8 @@ public final class TooltipPainter {
 			y = PLACE[0];
 			visible = PLACE[1];
 		}
-		// the game makes a new stack now and then for the same item: only another item starts at the top
-		if (!sameItem(stack)) {
-			SCROLL.clear();
-			scrollItem = stack;
-		}
-		SCROLL.show(scrollItem, contentHeight, visible);
+		followItem(stack, mouseX, mouseY);
+		SCROLL.show(contentHeight, visible);
 
 		var pose = graphics.pose();
 		pose.pushMatrix();
@@ -250,8 +249,23 @@ public final class TooltipPainter {
 		drawnAt = System.currentTimeMillis();
 	}
 
-	private static boolean sameItem(ItemStack stack) {
-		return scrollItem != null && ItemStack.isSameItemSameComponents(scrollItem, stack);
+	/** Only another item's tooltip starts at the top; the hovered one keeps its place when the server changes its lines. */
+	private static void followItem(ItemStack stack, int mouseX, int mouseY) {
+		Slot slot = hoveredSlot();
+		int place = slot != null && slot.getItem() == stack ? slot.index : TooltipItem.NO_SLOT;
+		boolean equalData = scrollStack != null && ItemStack.isSameItemSameComponents(scrollStack, stack);
+		String name = equalData ? scrollItem.name() : TooltipItem.plainName(stack.getHoverName().getString());
+		TooltipItem item = new TooltipItem(stack.getItem(), name, place, mouseX, mouseY);
+		boolean shown = System.currentTimeMillis() - drawnAt < BREAK_MILLIS;
+		if (scrollItem == null || !scrollItem.isStill(item, equalData, shown)) {
+			SCROLL.clear();
+		}
+		scrollItem = item;
+		scrollStack = stack;
+	}
+
+	private static Slot hoveredSlot() {
+		return Minecraft.getInstance().gui.screen() instanceof AbstractContainerScreenAccessor container ? container.lumio$hoveredSlot() : null;
 	}
 
 	private static List<TooltipLine> addedLines(ItemTooltipsFeature feature, ItemStack stack) {
@@ -265,7 +279,7 @@ public final class TooltipPainter {
 			return NO_LINES;
 		}
 		long now = System.currentTimeMillis();
-		Slot slot = Minecraft.getInstance().gui.screen() instanceof AbstractContainerScreenAccessor container ? container.lumio$hoveredSlot() : null;
+		Slot slot = hoveredSlot();
 		if (now - linesAt < LINES_MILLIS && linesFor != null && slot == linesSlot && ItemStack.isSameItemSameComponents(linesFor, stack)) {
 			return lines;
 		}

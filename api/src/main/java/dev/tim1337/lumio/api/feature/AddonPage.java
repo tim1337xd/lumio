@@ -32,6 +32,43 @@ public interface AddonPage extends FeatureView {
 	/** Adds a line under a category page's features that links to another category page. @return this */
 	AddonPage pageNote(String category, String note, String link);
 
+	/**
+	 * Adds a quiet line under a category page's features, in a group "Elsewhere", that leads to where something related lives now: another page or a
+	 * feature by its name, such as "Loot prices" leading to "Profit trackers". Called once per line, in order. @return this
+	 * @since 1.34.0
+	 */
+	default AddonPage pageLink(String category, String text, String target) {
+		return this;
+	}
+
+	/**
+	 * Lists a feature of another category page in this one's list as well, as a link row: the feature's own row, with its switch, which opens its
+	 * own settings, so players who look for it here find it. It still lives on its own page: the search, its place in the sidebar and its count are
+	 * there. On a page split into groups it stands in the group named (or under "Other" for null), after the group's own features. @return this
+	 * @since 1.35.0
+	 */
+	default AddonPage linkRow(String category, AddonFeature feature, String group) {
+		return this;
+	}
+
+	/**
+	 * Splits a category page's list into the groups its features declare ({@link AddonFeature#pageGroup}) however few they are; without it a
+	 * page is split only from eight features on. @return this
+	 * @since 1.35.0
+	 */
+	default AddonPage grouped(String category) {
+		return this;
+	}
+
+	/**
+	 * Puts settings at the top of a category page, above its features, in a group of their own: for what applies to all of that page's features
+	 * (such as when they pause). @return this
+	 * @since 1.33.0
+	 */
+	default AddonPage pageLead(String category, String section, AddonSetting<?>... settings) {
+		return this;
+	}
+
 	/** Shows the page as an overview: its lead settings and the category pages as tiles. @return this */
 	AddonPage overview();
 
@@ -44,6 +81,16 @@ public interface AddonPage extends FeatureView {
 	 * @since 1.22.0
 	 */
 	default AddonPage workInProgress(String category) {
+		return this;
+	}
+
+	/**
+	 * Puts a plain "Report a problem" row at the top of a category page, before its lead settings and on their card, without a tag or a note: it
+	 * opens the issues page the add-on names in its fabric.mod.json ({@code contact.issues}) after the player confirms, as the row of a category
+	 * flagged with {@link #workInProgress} does. Left out when the add-on names none. @return this
+	 * @since 1.38.0
+	 */
+	default AddonPage reportRow(String category) {
 		return this;
 	}
 

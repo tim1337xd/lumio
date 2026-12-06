@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** What is new: the changelog format, the tabs and their order, the unseen marks, and a missing or broken add-on file. */
 class WhatsNewTest {
@@ -142,5 +143,22 @@ class WhatsNewTest {
 				assertTrue(newest.of(kind).size() <= 9, newest.version() + " has more than 9 " + kind + " entries");
 			}
 		}
+	}
+
+	@Test
+	void aModsNoteForThisPlayerDotsItsTabAndTheWindowOpensThere() {
+		Map<String, String> allSeen = Map.of("lumio", "1.0.0-beta.2", "lumio-skyblock", "1.0.0-beta.2");
+		WhatsNew without = new WhatsNew(List.of(lumio(), addon()), allSeen, true);
+		assertNull(without.changedTab(), "everything seen, no note: no dot");
+		assertEquals(0, without.openTab(), "without a note it opens on Lumio");
+		WhatsNew noted = new WhatsNew(List.of(lumio(), addon()), allSeen, true, Set.of("lumio-skyblock"));
+		assertTrue(noted.hasNote("SkyBlock"));
+		assertFalse(noted.hasNote("Lumio"));
+		assertEquals("SkyBlock", noted.changedTab(), "the note alone is something new: the dot on Home");
+		assertTrue(noted.hasNew("SkyBlock"), "its tab has the dot");
+		assertEquals(1, noted.openTab(), "the window opens on the note's tab");
+		WhatsNew unknownMod = new WhatsNew(List.of(lumio(), addon()), allSeen, true, Set.of("some-other-addon"));
+		assertNull(unknownMod.changedTab(), "a note of a mod without a tab shows nowhere");
+		assertEquals(0, unknownMod.openTab());
 	}
 }

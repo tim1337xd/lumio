@@ -1,11 +1,13 @@
 package dev.tim1337.lumio.features.music;
 
 import dev.tim1337.lumio.Lumio;
+import dev.tim1337.lumio.ModFeatures;
 import dev.tim1337.lumio.api.experimental.debug.DebugCategory;
 import dev.tim1337.lumio.api.experimental.debug.DebugHooks;
 import dev.tim1337.lumio.api.experimental.util.HttpLimits;
 import dev.tim1337.lumio.api.experimental.util.Threads;
 import dev.tim1337.lumio.ui.Toasts;
+import dev.tim1337.lumio.ui.setup.SetupScreen;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -40,6 +42,8 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 
+import net.minecraft.client.Minecraft;
+
 /**
  * Detects the currently playing song from several sources: Cider (an Apple Music client with a local HTTP API), Spotify's Web API, and the
  * Windows media session that the Apple Music app and most other players report to. It caches the track, the cover and, if requested, the
@@ -49,6 +53,19 @@ import javax.imageio.stream.ImageInputStream;
  */
 public final class MusicService {
 	public record Track(String title, String artist, String album, long durationMs, String artworkUrl, String id) {
+		/** Every text cut to a length no song needs: they come from the player, or from anything that plays media. */
+		public Track {
+			title = bounded(title, MOST_TRACK_CHARS);
+			artist = bounded(artist, MOST_TRACK_CHARS);
+			album = bounded(album, MOST_TRACK_CHARS);
+			artworkUrl = bounded(artworkUrl, MOST_ADDRESS_CHARS);
+			id = bounded(id, MOST_TRACK_CHARS);
+		}
+
+		private static String bounded(String text, int most) {
+			return text == null ? "" : text.length() > most ? text.substring(0, most) : text;
+		}
+
 		String key() {
 			return title + "\u0001" + artist + "\u0001" + album;
 		}
@@ -209,25 +226,17 @@ public final class MusicService {
 		return matcher.replaceAll(match -> "*".repeat(match.group().length()));
 	}
 
-	private static volatile boolean bracketAdlibs = true;
 	private static boolean shownSafe;
-	private static boolean shownBrackets;
-
-	/** Enables adlibs from brackets: in lyrics that mark no background vocals, text in round brackets standing on its own is one. */
-	public static void setBracketAdlibs(boolean on) {
-		bracketAdlibs = on;
-	}
 
 	/**
-	 * @return the lyrics as shown: adlibs taken from brackets and slurs censored, if enabled, and a break line (see {@link LyricBreaks}) in the intro
+	 * @return the lyrics as shown: adlibs taken from brackets (text in round brackets standing on its own, in lyrics that mark no background vocals), slurs censored if enabled, and a break line (see {@link LyricBreaks}) in the intro
 	 *         and in every long gap; built once per change, then the same list
 	 */
 	public static List<LyricLine> lyrics() {
 		List<LyricLine> raw = lyrics;
 		boolean censor = safe;
-		boolean brackets = bracketAdlibs;
-		if (safeFrom != raw || shownSafe != censor || shownBrackets != brackets) {
-			List<LyricLine> lines = brackets ? LyricAdlibs.fromBrackets(raw) : raw;
+		if (safeFrom != raw || shownSafe != censor) {
+			List<LyricLine> lines = LyricAdlibs.fromBrackets(raw);
 			if (censor) {
 				List<LyricLine> out = new ArrayList<>(lines.size());
 				for (LyricLine line : lines) {
@@ -242,7 +251,6 @@ public final class MusicService {
 			safeLines = LyricBreaks.withBreaks(List.copyOf(lines));
 			safeFrom = raw;
 			shownSafe = censor;
-			shownBrackets = brackets;
 		}
 		return safeLines;
 	}
@@ -363,6 +371,25 @@ public final class MusicService {
 
 	public static String status() {
 		return status;
+	}
+
+	/** Whether Cider refused for want of a token and the notice has not been shown yet. */
+	private static volatile boolean tokenNoticeWaiting;
+
+	/**
+	 * Shows the waiting token notice: never while the intro shows or before it was finished, and only while music is on; with music off it is
+	 * dropped (once music is on, the next refused poll asks again).
+	 */
+	public static void tick(Minecraft client) {
+		if (!tokenNoticeWaiting) {
+			return;
+		}
+		if (!ModFeatures.MUSIC.isEnabled()) {
+			tokenNoticeWaiting = false;
+		} else if (SetupScreen.over(client)) {
+			tokenNoticeWaiting = false;
+			Toasts.error("cider.token", "Cider needs a token", "Make one in Cider, under Settings, Connectivity, and put it in the settings of the mod.");
+		}
 	}
 
 	private static volatile String windowsApp = "";
@@ -664,9 +691,7 @@ public final class MusicService {
 	public static CompletableFuture<CiderCheck> checkCider(String token) {
 		return CompletableFuture.supplyAsync(() -> {
 			try {
-				HttpURLConnection connection = (HttpURLConnection) URI.create(CIDER + "now-playing").toURL().openConnection();
-				connection.setConnectTimeout(350);
-				connection.setReadTimeout(900);
+				HttpURLConnection connection = withCredentials(CIDER + "now-playing", 350, 900);
 				if (!token.isBlank()) {
 					connection.setRequestProperty("apptoken", token.strip());
 				}
@@ -815,10 +840,20 @@ public final class MusicService {
 		return element == null || element.isJsonNull() ? "" : element.getAsString();
 	}
 
-	private static JsonObject getJson(String url, String token) throws IOException {
+	/**
+	 * Opens a request that carries a token (Cider's on this computer, Spotify's): never follows a redirect, as the JDK would and would take
+	 * the token along to wherever it leads.
+	 */
+	static HttpURLConnection withCredentials(String url, int connectMillis, int readMillis) throws IOException {
 		HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
-		connection.setConnectTimeout(350);
-		connection.setReadTimeout(900);
+		connection.setInstanceFollowRedirects(false);
+		connection.setConnectTimeout(connectMillis);
+		connection.setReadTimeout(readMillis);
+		return connection;
+	}
+
+	private static JsonObject getJson(String url, String token) throws IOException {
+		HttpURLConnection connection = withCredentials(url, 350, 900);
 		if (!token.isEmpty()) {
 			connection.setRequestProperty("apptoken", token);
 		}
@@ -833,7 +868,8 @@ public final class MusicService {
 			}
 			if (code == 401 || code == 403) {
 				status = "Cider needs a token: make one in Cider, under Settings, Connectivity";
-				Toasts.error("cider.token", "Cider needs a token", "Make one in Cider, under Settings, Connectivity, and put it in the settings of the mod.");
+				// shown from the game's tick, once the intro is over: the setup's own Cider check must not put it over the intro
+				tokenNoticeWaiting = true;
 				return null;
 			}
 			if (code != 200) {
@@ -883,6 +919,18 @@ public final class MusicService {
 		return !url.isEmpty() && (newSong || !url.equals(requestedCoverUrl));
 	}
 
+	/** The same neutral name as Lumio's other requests, instead of the JDK's own with its Java version. */
+	static final String USER_AGENT = "Lumio (Minecraft mod)";
+
+	/** Opens a cover's address with short timeouts and {@link #USER_AGENT}. */
+	static HttpURLConnection openCover(String url) throws IOException {
+		HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
+		connection.setConnectTimeout(3000);
+		connection.setReadTimeout(5000);
+		connection.setRequestProperty("User-Agent", USER_AGENT);
+		return connection;
+	}
+
 	private static void loadCoverFromUrl(String url, String key) {
 		// the URL comes from the player, so only HTTPS is fetched: no files and no plain-HTTP local network addresses
 		if (!url.regionMatches(true, 0, "https://", 0, 8)) {
@@ -891,9 +939,7 @@ public final class MusicService {
 		requestedCoverUrl = url;
 		Thread thread = new Thread(() -> {
 			try {
-				HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
-				connection.setConnectTimeout(3000);
-				connection.setReadTimeout(5000);
+				HttpURLConnection connection = openCover(url);
 				try (InputStream in = connection.getInputStream()) {
 					byte[] data = in.readNBytes(MAX_COVER_BYTES + 1);
 					if (data.length > MAX_COVER_BYTES) {
@@ -1044,9 +1090,7 @@ public final class MusicService {
 	}
 
 	private static void postCiderSeek(double seconds) throws IOException {
-		HttpURLConnection connection = (HttpURLConnection) URI.create(CIDER + "seek").toURL().openConnection();
-		connection.setConnectTimeout(800);
-		connection.setReadTimeout(2000);
+		HttpURLConnection connection = withCredentials(CIDER + "seek", 800, 2000);
 		connection.setRequestMethod("POST");
 		connection.setRequestProperty("Content-Type", "application/json");
 		if (!ciderToken.isEmpty()) {
@@ -1062,9 +1106,7 @@ public final class MusicService {
 	}
 
 	private static void postCider(String action) throws IOException {
-		HttpURLConnection connection = (HttpURLConnection) URI.create(CIDER + action).toURL().openConnection();
-		connection.setConnectTimeout(800);
-		connection.setReadTimeout(2000);
+		HttpURLConnection connection = withCredentials(CIDER + action, 800, 2000);
 		connection.setRequestMethod("POST");
 		if (!ciderToken.isEmpty()) {
 			connection.setRequestProperty("apptoken", ciderToken);
@@ -1134,6 +1176,13 @@ public final class MusicService {
 	// ------------------------------------------------------------------------------------------------------ lyrics
 
 	private static final Pattern TIME = Pattern.compile("\\[(\\d+):(\\d+)(?:[.:](\\d+))?]");
+	/** The longest a song's title, artist, album or id may be; its cover's address. */
+	static final int MOST_TRACK_CHARS = 512;
+	static final int MOST_ADDRESS_CHARS = 2048;
+	/** The most lines of lyrics kept: a song has a few hundred; the rest of a longer text is left out. */
+	static final int MOST_LYRIC_LINES = 5_000;
+	/** The most digits of a minute or second in a time stamp: more is no time. */
+	private static final int MOST_TIME_DIGITS = 6;
 
 	private static void fetchLyrics(Track forTrack) {
 		lyricsKey = forTrack.key();
@@ -1202,7 +1251,7 @@ public final class MusicService {
 			HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
 			connection.setConnectTimeout(4000);
 			connection.setReadTimeout(7000);
-			connection.setRequestProperty("User-Agent", "Lumio (Minecraft mod)");
+			connection.setRequestProperty("User-Agent", USER_AGENT);
 			try {
 				int code = connection.getResponseCode();
 				if (code == 200) {
@@ -1314,10 +1363,16 @@ public final class MusicService {
 	static List<LyricLine> parseLyrics(String lrc) {
 		List<LyricLine> lines = new ArrayList<>();
 		for (String raw : lrc.split("\\R")) {
+			if (lines.size() >= MOST_LYRIC_LINES) {
+				break;
+			}
 			Matcher matcher = TIME.matcher(raw);
 			List<Long> times = new ArrayList<>();
 			int end = 0;
-			while (matcher.find()) {
+			while (matcher.find() && times.size() < MOST_LYRIC_LINES) {
+				if (matcher.group(1).length() > MOST_TIME_DIGITS || matcher.group(2).length() > MOST_TIME_DIGITS) {
+					continue;
+				}
 				long minutes = Long.parseLong(matcher.group(1));
 				long seconds = Long.parseLong(matcher.group(2));
 				String fraction = matcher.group(3);
@@ -1329,8 +1384,8 @@ public final class MusicService {
 				end = matcher.end();
 			}
 			String text = raw.substring(end).trim();
-			for (long time : times) {
-				lines.add(new LyricLine(time, text));
+			for (int i = 0; i < times.size() && lines.size() < MOST_LYRIC_LINES; i++) {
+				lines.add(new LyricLine(times.get(i), text));
 			}
 		}
 		lines.sort((a, b) -> Long.compare(a.timeMs(), b.timeMs()));
@@ -1343,9 +1398,7 @@ public final class MusicService {
 
 	/** Queries the Apple Music API through Cider, which is signed in, the same way Cider fetches its own lyrics. */
 	private static JsonObject amapi(String path) throws IOException {
-		HttpURLConnection connection = (HttpURLConnection) URI.create("http://localhost:10767/api/v1/amapi/run-v3").toURL().openConnection();
-		connection.setConnectTimeout(3000);
-		connection.setReadTimeout(12000);
+		HttpURLConnection connection = withCredentials("http://localhost:10767/api/v1/amapi/run-v3", 3000, 12000);
 		connection.setRequestMethod("POST");
 		connection.setDoOutput(true);
 		connection.setRequestProperty("Content-Type", "application/json");
@@ -1515,7 +1568,7 @@ public final class MusicService {
 	static List<LyricLine> parseTtml(String ttml) {
 		List<Parsed> parsed = new ArrayList<>();
 		Matcher lineMatcher = LINE.matcher(ttml);
-		while (lineMatcher.find()) {
+		while (parsed.size() < MOST_LYRIC_LINES && lineMatcher.find()) {
 			String attributes = lineMatcher.group(1);
 			String inner = lineMatcher.group(2);
 			Voice main = new Voice();

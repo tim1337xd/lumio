@@ -1,18 +1,14 @@
 package dev.tim1337.lumio.config;
 
-import dev.tim1337.lumio.ModFeatures;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
 import dev.tim1337.lumio.api.experimental.util.Logs;
 import dev.tim1337.lumio.api.feature.FeatureView;
 import dev.tim1337.lumio.api.setting.AddonSetting;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
 import dev.tim1337.lumio.config.setting.ButtonSetting;
-import dev.tim1337.lumio.config.setting.EnumSetting;
 import dev.tim1337.lumio.config.setting.KeySetting;
-import dev.tim1337.lumio.config.setting.LinksRowSetting;
-import dev.tim1337.lumio.config.setting.NavListSetting;
 import dev.tim1337.lumio.config.setting.Setting;
-import dev.tim1337.lumio.ui.MacScreen;
+import dev.tim1337.lumio.config.setting.StringSetting;
 import dev.tim1337.lumio.ui.PagePreview;
 
 import com.google.gson.JsonElement;
@@ -23,13 +19,11 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Base class of every feature of the mod. Settings added in the constructor are persisted automatically and shown on the feature's settings
@@ -72,6 +66,9 @@ public abstract class Feature implements FeatureView {
 	protected <S extends AddonSetting<?>> S add(S setting) {
 		// every setting is one of the main mod's, also those an add-on made through the API
 		settings.add((Setting<?>) setting);
+		if (setting instanceof ButtonSetting button) {
+			button.ownedBy(nameText);
+		}
 		return setting;
 	}
 
@@ -93,17 +90,6 @@ public abstract class Feature implements FeatureView {
 		return setting;
 	}
 
-	private final Set<String> collapsibleSections = new HashSet<>();
-
-	/** Makes a settings group collapsible: only its first setting is shown until a button expands the rest. */
-	protected void collapsible(String section) {
-		collapsibleSections.add(section);
-	}
-
-	public boolean isCollapsible(String section) {
-		return section != null && collapsibleSections.contains(section);
-	}
-
 	/**
 	 * @return settings groups shown after all others on the page: the panel appearance (size, background, theme), which every panel has, comes after
 	 *         the settings specific to the panel
@@ -112,12 +98,7 @@ public abstract class Feature implements FeatureView {
 		return Set.of();
 	}
 
-	/** @return whether the settings window never uses tabs, however many settings there are: its groups stand one under the other, as sections */
-	public boolean neverTabbed() {
-		return false;
-	}
-
-	/** @return whether the settings window always uses tabs, however few settings there are; used by features that bundle several helpers */
+	/** @return whether the page shows its groups as tabs, one at a time, instead of as sections under each other: only for a page as long as Menu settings */
 	public boolean alwaysTabbed() {
 		return false;
 	}
@@ -134,31 +115,12 @@ public abstract class Feature implements FeatureView {
 
 	// ---------------------------------------------------------------------------------------------- the page's outline
 
-	private PageOutline outline;
-	private SettingsView pageAdvanced;
-	private LinksRowSetting pageLinks;
-	private final Map<Setting<?>, String> outlineGroups = new IdentityHashMap<>();
-	private List<Setting<?>> outlineRows;
-	/** Whether a page of the sidebar is this feature: without the settings pane's footer, its row of links has the reset too. */
-	private boolean sidebarPage;
+	/** The page as its outline lays it out, see {@link FeaturePage}. */
+	private final FeaturePage page = new FeaturePage(this);
 
 	/** Lays the page out as the outline says. Names change here; what is saved stays under its keys. Called once, when the mod's outlines are read. */
 	public void useOutline(PageOutline outline) {
-		if (!outline.onlyNames()) {
-			this.outline = outline;
-		}
-		outlineRows = null;
-		pageAdvanced = null;
-		subPages.clear();
-		for (PageOutline.Row row : outline.rows()) {
-			Setting<?> setting = settingOf(row.key());
-			if (setting != null && row.label() != null) {
-				setting.rename(row.label());
-			}
-			if (setting != null && row.tooltip() != null) {
-				setting.setTooltip(row.tooltip());
-			}
-		}
+		page.use(outline);
 	}
 
 	/** @return the setting with a key, also one a feature makes for its page only, such as its Look row; null when there is none */
@@ -178,192 +140,35 @@ public abstract class Feature implements FeatureView {
 
 	/** Says that a page of the sidebar is this feature, not a list that opens it in the settings pane. */
 	public void asSidebarPage() {
-		sidebarPage = true;
-		outlineRows = null;
+		page.asSidebarPage();
 	}
 
 	/** @return the outline of the page, or null */
 	public PageOutline outline() {
-		return outline;
-	}
-
-	private List<Setting<?>> outlineRows() {
-		if (outlineRows == null) {
-			List<Setting<?>> rows = new ArrayList<>();
-			// the feature's keys are fields of its own sheet, never a level deeper: those the outline does not place on the page itself (it
-			// names none of them, or lists them under Advanced) stand in a Keys group at the top
-			for (Setting<?> key : unplacedKeys()) {
-				rows.add(key);
-				outlineGroups.put(key, KEYS_GROUP);
-			}
-			// the page's own rows; the overview of the sub-pages stands where the first sub-page's row is in the outline (after the Sky's preview,
-			// before the item list's keys)
-			int overviewAt = -1;
-			for (PageOutline.Row row : outline.rows()) {
-				if (row.place() == PageOutline.Place.PAGE && overviewAt < 0) {
-					overviewAt = rows.size();
-				}
-				Setting<?> setting = row.place() == PageOutline.Place.MAIN ? settingOf(row.key()) : null;
-				if (setting != null) {
-					rows.add(setting);
-					outlineGroups.put(setting, row.group());
-				}
-			}
-			// the sub-pages: one row each in the page's overview, opening the sub-page; on a page with tabs, one overview per tab, holding the rows
-			// of the sub-pages that name it, after that tab's own rows (an overview in the untitled group would stand under every tab)
-			Map<String, List<NavListSetting.Item>> itemsByTab = new LinkedHashMap<>();
-			for (Map.Entry<PageOutline.SubPage, List<PageOutline.Row>> page : outline.pages().entrySet()) {
-				List<NavListSetting.Item> items = itemsByTab.computeIfAbsent(page.getKey().tab() == null ? "" : page.getKey().tab(), tab -> new ArrayList<>());
-				// in gray beside it, what the sub-page's first row chooses (the style, the clouds' style), as the rows of Music's overview show it
-				Setting<?> first = settingOf(page.getValue().getFirst().key());
-				Supplier<String> value = first instanceof EnumSetting<?> choice ? choice::valueText : () -> "";
-				// a sub-page shows while something on it applies
-				List<Setting<?>> onPage = new ArrayList<>();
-				for (PageOutline.Row row : page.getValue()) {
-					Setting<?> setting = settingOf(row.key());
-					if (setting != null) {
-						onPage.add(setting);
-					}
-				}
-				items.add(new NavListSetting.Item(page.getKey().icon(), iconRgb, page.getKey().title(), value, null, () -> MacScreen.openSubPage(subPage(page.getKey())),
-					() -> onPage.stream().anyMatch(Setting::isVisible)));
-			}
-			List<NavListSetting.Item> untabbed = itemsByTab.remove("");
-			if (untabbed != null) {
-				NavListSetting overview = new NavListSetting("page_overview", name, untabbed, null);
-				outlineGroups.put(overview, "");
-				rows.add(overviewAt < 0 ? rows.size() : overviewAt, overview);
-			}
-			int tabNumber = 0;
-			for (Map.Entry<String, List<NavListSetting.Item>> tab : itemsByTab.entrySet()) {
-				NavListSetting overview = new NavListSetting("page_overview_" + tabNumber++, name, tab.getValue(), null);
-				outlineGroups.put(overview, tab.getKey());
-				rows.add(afterGroup(rows, tab.getKey()), overview);
-			}
-			boolean advanced = !advancedSettings().isEmpty();
-			if (advanced || sidebarPage) {
-				pageLinks = new LinksRowSetting("page_links", "sliders", advanced ? "Advanced…" : "", () -> {
-					if (advanced) {
-						MacScreen.openSubPage(pageAdvanced());
-					}
-				}, sidebarPage ? "Reset page" : "", () -> {
-					resetSettings();
-					FeatureManager.saveSoon();
-				}).confirmRight().leftShownWhen(this::advancedApplies);
-				if (!sidebarPage) {
-					pageLinks.visibleWhen(this::advancedApplies);
-				}
-				outlineGroups.put(pageLinks, "");
-				rows.add(pageLinks);
-			}
-			outlineRows = rows;
-		}
-		return outlineRows;
-	}
-
-	/** @return where a row of the group goes in the page's rows: after the group's last row, or at the end when it has none yet */
-	private int afterGroup(List<Setting<?>> rows, String group) {
-		int at = rows.size();
-		for (int i = 0; i < rows.size(); i++) {
-			if (group.equals(outlineGroups.get(rows.get(i)))) {
-				at = i + 1;
-			}
-		}
-		return at;
+		return page.outline();
 	}
 
 	/** The group of a feature's keys. */
 	public static final String KEYS_GROUP = "Keys";
 
-	/** @return the feature's keys that its outline does not place on the page itself, in the order they were added */
-	private List<Setting<?>> unplacedKeys() {
-		List<Setting<?>> keys = new ArrayList<>();
-		for (Setting<?> setting : settings) {
-			if (setting instanceof KeySetting) {
-				boolean placed = false;
-				for (PageOutline.Row row : outline.main()) {
-					placed |= row.key().equals(setting.key());
-				}
-				if (!placed) {
-					keys.add(setting);
-				}
-			}
-		}
-		return keys;
-	}
-
-	/** @return whether something on the Advanced sheet applies now */
-	private boolean advancedApplies() {
-		for (PageOutline.Row row : outline.advanced()) {
-			Setting<?> setting = settingOf(row.key());
-			if (setting != null && !(setting instanceof KeySetting) && setting.isVisible()) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private List<SettingsView.Group> advancedSettings() {
-		if (outline == null) {
-			return List.of();
-		}
-		Map<String, List<Setting<?>>> groups = new LinkedHashMap<>();
-		for (PageOutline.Row row : outline.advanced()) {
-			Setting<?> setting = settingOf(row.key());
-			// a key is a field of the sheet itself (see outlineRows), also where an outline still lists it here
-			if (setting != null && !(setting instanceof KeySetting)) {
-				groups.computeIfAbsent(row.group(), group -> new ArrayList<>()).add(setting);
-			}
-		}
-		List<SettingsView.Group> list = new ArrayList<>();
-		groups.forEach((title, settings) -> list.add(new SettingsView.Group(title, settings)));
-		return list;
-	}
-
-	/** The sub-pages of the outline, made when first opened or searched. */
-	private final Map<PageOutline.SubPage, SettingsView> subPages = new LinkedHashMap<>();
-
-	/** @return a sub-page of the outline: its rows in their groups, as a sheet over the page, as Advanced is */
-	private SettingsView subPage(PageOutline.SubPage page) {
-		return subPages.computeIfAbsent(page, key -> {
-			Map<String, List<Setting<?>>> groups = new LinkedHashMap<>();
-			for (PageOutline.Row row : outline.pages().getOrDefault(key, List.of())) {
-				Setting<?> setting = settingOf(row.key());
-				if (setting != null) {
-					groups.computeIfAbsent(row.group(), group -> new ArrayList<>()).add(setting);
-				}
-			}
-			List<SettingsView.Group> list = new ArrayList<>();
-			groups.forEach((title, settings) -> list.add(new SettingsView.Group(title, settings)));
-			String slug = key.title().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", "_");
-			return new SettingsView(id + "_" + slug, key.title(), "", key.icon(), iconRgb, list).asSheet();
-		});
+	/** @return the settings this class added, whatever a subclass's {@link #settings()} shows */
+	List<Setting<?>> ownSettings() {
+		return settings;
 	}
 
 	/** @return the sheet with what is under Advanced */
 	public SettingsView pageAdvanced() {
-		if (pageAdvanced == null) {
-			pageAdvanced = new SettingsView(id + "_advanced", "Advanced", "", "sliders", SystemColors.GRAY_RGB, advancedSettings()).asSheet();
-		}
-		return pageAdvanced;
+		return page.advanced();
 	}
 
 	/** @return the settings shown on the feature's page: all of them, or for a feature with a settings card the card (the rest is under More) */
 	public List<Setting<?>> shownSettings() {
-		return outline != null ? outlineRows() : settings();
+		return page.outline() != null ? page.rows() : settings();
 	}
 
 	/** @return the sheet or sub-page a setting is shown on, for the search; null for one on the feature's own page */
 	public Feature viewOf(Setting<?> setting) {
-		if (outline == null) {
-			return null;
-		}
-		for (PageOutline.SubPage page : outline.pages().keySet()) {
-			if (subPage(page).settings().contains(setting)) {
-				return subPage(page);
-			}
-		}
-		return pageAdvanced().settings().contains(setting) ? pageAdvanced() : null;
+		return page.viewOf(setting);
 	}
 
 	/** @return whether the page has tighter rows and groups, to keep all of it in view as far as it can */
@@ -396,7 +201,7 @@ public abstract class Feature implements FeatureView {
 				settings.forEach(Setting::reset);
 				afterReset();
 			}).confirm(), "Reset");
-		settingOf("reset_page").visibleWhen(() -> outline == null);
+		settingOf("reset_page").visibleWhen(() -> page.outline() == null);
 	}
 
 	/** Called after the page's settings were reset, for what depends on them. */
@@ -405,21 +210,22 @@ public abstract class Feature implements FeatureView {
 
 	/**
 	 * Adds a key of the feature to its settings window, in the Keys group. Called when the key is registered, during mod initialization, which can
-	 * be after the feature was created.
+	 * be after the feature was created. A key added again for another place (in the world and in menus) stays one row, which acts in both.
 	 */
 	protected void addKey(KeyMapping mapping, KeySetting.Where where) {
+		for (Setting<?> setting : settings) {
+			if (setting instanceof KeySetting key && key.mapping() == mapping && key.alsoActs(where)) {
+				return;
+			}
+		}
 		add(new KeySetting(mapping, where).ownedBy(nameText), KEYS_GROUP);
-		outlineRows = null;
-		pageAdvanced = null;
-		subPages.clear();
+		page.forget();
 	}
 
 	/** Adds a key that acts only while one menu is open, named as the player knows it: there it is used instead of other keys on the same key. */
 	protected void addMenuKey(KeyMapping mapping, String menu) {
 		add(new KeySetting(mapping, KeySetting.Where.SCREENS).inMenu(menu).ownedBy(nameText), KEYS_GROUP);
-		outlineRows = null;
-		pageAdvanced = null;
-		subPages.clear();
+		page.forget();
 	}
 
 	/** @return the title at the top of the feature's page; the name in the sidebar may be shorter */
@@ -437,16 +243,37 @@ public abstract class Feature implements FeatureView {
 		return null;
 	}
 
-	/** A button in a page's header, right-aligned on the title's line; a primary one is filled with the accent, and it may carry a small dot. */
-	public record HeaderButton(String text, boolean primary, Runnable action, java.util.function.BooleanSupplier dot) {
+	/**
+	 * A button in a page's header, right-aligned on the title's line; a primary one is filled with the accent, and it may carry a small dot.
+	 *
+	 * @param icon    an icon before the text, which stays alone where there is no room for the text; null for none
+	 * @param divided whether a thin line parts it from the button after it
+	 */
+	public record HeaderButton(String text, boolean primary, Runnable action, java.util.function.BooleanSupplier dot, String icon, boolean divided) {
 		public HeaderButton(String text, boolean primary, Runnable action) {
 			this(text, primary, action, () -> false);
+		}
+
+		public HeaderButton(String text, boolean primary, Runnable action, java.util.function.BooleanSupplier dot) {
+			this(text, primary, action, dot, null, false);
+		}
+
+		/** A button with an icon that gives up its text first. */
+		public HeaderButton(String text, String icon, boolean divided, Runnable action) {
+			this(text, false, action, () -> false, icon, divided);
 		}
 	}
 
 	/** @return the buttons in the page's header, such as the changelog on the home page; none by default */
 	public List<HeaderButton> headerButtons() {
 		return List.of();
+	}
+
+	/**
+	 * The search leads to one of the feature's settings on its page: a page that draws some settings inside a control of its own (the Waypoints
+	 * page's All waypoints) shows that one there.
+	 */
+	public void reveal(Setting<?> setting) {
 	}
 
 	/** Called when the menu leaves the feature's page: another page is shown or the menu closes; such as to end something only tried there. */
@@ -472,10 +299,95 @@ public abstract class Feature implements FeatureView {
 		return iconName;
 	}
 
-	/** Shows a child feature on this feature's page: its settings appear there in groups, and it gets no page of its own. */
+	/**
+	 * Shows a child feature on this feature's page: its settings appear there in groups, and it gets no page of its own. This feature is on while one
+	 * of its parts is; switched off and on again, it brings back the parts that were on.
+	 */
 	protected void addChild(Feature child) {
+		if (partsToBringBack == null) {
+			partsToBringBack = new StringSetting(PARTS_KEY, Component.literal("Parts that were on"), "", false);
+			partsToBringBack.visibleWhen(() -> false);
+			partsToBringBack.hideFromSearch();
+			partsToBringBack.hideFromRecent();
+			settings.add(partsToBringBack);
+		}
 		child.parent = this;
 		children.add(child);
+		child.enabled.whenSet(() -> partSwitched(child));
+	}
+
+	/** The key under which a feature made of parts saves which of them were on when it was switched off. */
+	public static final String PARTS_KEY = "parts_on";
+	private static final String PART_SEPARATOR = ",";
+	/**
+	 * The ids of the parts that were on when this feature was switched off as a whole; empty while it is on, and once a part was switched by itself.
+	 * Null for a feature without parts. Never shown, but saved and shared as the switches are.
+	 */
+	private StringSetting partsToBringBack;
+	/** Whether the parts are switched together now, by this feature's own switch. */
+	private boolean switchingParts;
+	/** Whether the saved values are read now. */
+	private boolean loading;
+
+	/**
+	 * A part was switched by itself: what was on before no longer counts. One that is read as off may come after this feature's own values, which say what
+	 * to bring back, so it leaves them.
+	 */
+	private void partSwitched(Feature part) {
+		if (!switchingParts && (part.enabled.get() || !part.loading)) {
+			bringBackLater("");
+		}
+	}
+
+	private void bringBackLater(String parts) {
+		if (!partsToBringBack.get().equals(parts)) {
+			partsToBringBack.set(parts);
+		}
+	}
+
+	private boolean anyPartSwitchedOn() {
+		for (Feature part : children) {
+			if (part.enabled.get()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Switches the parts off and remembers which were on, or brings those back: all of them when nothing is remembered. */
+	private void switchParts(boolean on) {
+		List<String> remembered = List.of(partsToBringBack.get().split(PART_SEPARATOR));
+		boolean all = children.stream().noneMatch(part -> remembered.contains(part.id()));
+		String wereOn = children.stream().filter(part -> part.enabled.get()).map(Feature::id).collect(Collectors.joining(PART_SEPARATOR));
+		switchingParts = true;
+		try {
+			for (Feature part : children) {
+				part.enabled.set(on && (all || remembered.contains(part.id())));
+			}
+		} finally {
+			switchingParts = false;
+		}
+		bringBackLater(on ? "" : wereOn);
+	}
+
+	/** @return what puts the feature's switch back as it is now; for one made of parts each part's, and what it would bring back */
+	Runnable switchesAsNow() {
+		if (children.isEmpty()) {
+			boolean on = enabled.get();
+			return () -> enabled.set(on);
+		}
+		String remembered = partsToBringBack.get();
+		Map<Feature, Boolean> parts = new LinkedHashMap<>();
+		children.forEach(part -> parts.put(part, part.enabled.get()));
+		return () -> {
+			parts.forEach(Feature::setOwnSwitch);
+			bringBackLater(remembered);
+		};
+	}
+
+	/** @return whether a setting says what is on (the switch, or the parts to bring back) rather than how the feature is set up */
+	public boolean isSwitch(Setting<?> setting) {
+		return setting == enabled || setting == partsToBringBack;
 	}
 
 	public Feature parent() {
@@ -496,7 +408,7 @@ public abstract class Feature implements FeatureView {
 
 	/** @return title of the group a setting is shown in; pages that show settings of other features assign their own groups */
 	public String sectionOf(Setting<?> setting) {
-		String group = outlineGroups.get(setting);
+		String group = page.groupOf(setting);
 		return group != null ? group : setting.section();
 	}
 
@@ -529,7 +441,7 @@ public abstract class Feature implements FeatureView {
 		return nameText;
 	}
 
-	/** @return the description as plain text: the introduction of the feature's settings window */
+	/** @return the description as plain text: the line under a page's title, and in the feature lists where there is no summary */
 	public String descriptionText() {
 		return descriptionText;
 	}
@@ -629,30 +541,29 @@ public abstract class Feature implements FeatureView {
 	 * @return whether the feature's settings are laid out by an outline: on a page of the sidebar that is this feature, it has its header with icon and switch
 	 */
 	public boolean ownPage() {
-		return outline != null;
+		return page.outline() != null;
 	}
 
 	public boolean isSwitchable() {
 		return settings.contains(enabled) || !children.isEmpty();
 	}
 
-	/** Toggles the feature. A feature made of parts toggles all of them. @return whether it is enabled afterwards */
+	/** Toggles the feature, as {@link #setEnabled} does. @return whether it is enabled afterwards */
 	public boolean toggle() {
-		if (!children.isEmpty()) {
-			boolean on = children.stream().noneMatch(Feature::isEnabled);
-			children.forEach(child -> child.enabled.set(on));
-			return on;
-		}
-		enabled.set(!enabled.get());
-		return enabled.get();
+		boolean on = children.isEmpty() ? !enabled.get() : !anyPartSwitchedOn();
+		setEnabled(on);
+		return on;
 	}
 
-	/** Enables or disables the feature. A feature made of parts updates all of them. */
+	/**
+	 * Enables or disables the feature. One made of parts is on while any of them is: disabling it switches all of them off, and enabling it again brings
+	 * back those that were on, or all of them when none is remembered. One that is already as wanted stays as it is.
+	 */
 	public void setEnabled(boolean on) {
-		if (!children.isEmpty()) {
-			children.forEach(child -> child.enabled.set(on));
-		} else {
+		if (children.isEmpty()) {
 			enabled.set(on);
+		} else if (on != anyPartSwitchedOn()) {
+			switchParts(on);
 		}
 	}
 
@@ -696,9 +607,10 @@ public abstract class Feature implements FeatureView {
 
 	private static void resetSettingsOf(Feature feature) {
 		for (Setting<?> setting : feature.settings) {
-			if (setting instanceof KeySetting key) {
+			KeySetting key = KeySetting.in(setting);
+			if (key != null) {
 				key.resetKey(); // keys are left alone by other resets, see KeySetting.reset
-			} else if (setting != feature.enabled) {
+			} else if (!feature.isSwitch(setting)) {
 				setting.reset();
 			}
 		}
@@ -708,7 +620,7 @@ public abstract class Feature implements FeatureView {
 	/** Resets this feature's settings that the test picks (keys excepted, as in {@link #resetSettings()}), then what follows a reset. */
 	public void resetSettings(java.util.function.Predicate<Setting<?>> which) {
 		for (Setting<?> setting : settings) {
-			if (setting != enabled && !(setting instanceof KeySetting) && which.test(setting)) {
+			if (!isSwitch(setting) && !(setting instanceof KeySetting) && which.test(setting)) {
 				setting.reset();
 			}
 		}
@@ -719,7 +631,7 @@ public abstract class Feature implements FeatureView {
 	public int changedSettings(java.util.function.Predicate<Setting<?>> which) {
 		int count = 0;
 		for (Setting<?> setting : settings) {
-			if (setting != enabled && which.test(setting) && !setting.isDefault()) {
+			if (!isSwitch(setting) && which.test(setting) && !setting.isDefault()) {
 				count++;
 			}
 		}
@@ -737,7 +649,7 @@ public abstract class Feature implements FeatureView {
 	private static int changedSettingsOf(Feature feature) {
 		int count = 0;
 		for (Setting<?> setting : feature.settings) {
-			if (setting != feature.enabled && !setting.isDefault()) {
+			if (!feature.isSwitch(setting) && !setting.isDefault()) {
 				count++;
 			}
 		}
@@ -775,13 +687,18 @@ public abstract class Feature implements FeatureView {
 	}
 
 	public void load(JsonObject json) {
-		for (Setting<?> setting : settings) {
-			// a value that cannot be read keeps its default; the other settings still load
-			try {
-				setting.load(json.get(setting.key()));
-			} catch (RuntimeException e) {
-				Logs.warn("Could not load the setting {} of {}, it keeps its default", setting.key(), id(), e);
+		loading = true;
+		try {
+			for (Setting<?> setting : settings) {
+				// a value that cannot be read keeps its default; the other settings still load
+				try {
+					setting.load(json.get(setting.key()));
+				} catch (RuntimeException e) {
+					Logs.warn("Could not load the setting {} of {}, it keeps its default", setting.key(), id(), e);
+				}
 			}
+		} finally {
+			loading = false;
 		}
 	}
 }

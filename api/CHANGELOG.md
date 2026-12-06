@@ -4,6 +4,139 @@ The changes of the add-on API (mod id `lumio-api`), by API version. The **stable
 raises the minor version, changing or removing raises the major version. The **experimental** part (`api.experimental`) may change in any
 version, without a new version; its changes are listed here too, under "Experimental", so add-ons that use it can follow them.
 
+## In development
+
+1.38.0 (2026-12-05): `AddonPage.reportRow(category)`: a plain "Report a problem" row at the top of a category page, before its lead settings and on their card, without the tag or the note of `workInProgress`. It opens the issues page the add-on names (`contact.issues`) after the player confirms, as before.
+
+Stable (behaviour, no change of shape): a key a feature adds with `addKey` for two places (`KeyPlace.WORLD` and `KeyPlace.SCREENS`) is one row on its page, in Keybinds › Module keys and in the search, and is checked for conflicts in both places. Before it was a row per call.
+
+Experimental (2026-12-05): `KeyRenames.renamed(oldName, newName)`: a key mapping that gets a new name keeps the key the player set under the old one (from options.txt or Lumio's copy of the keys), once, at the next game start. Call it while the mod starts. Lumio keeps a copy of every key of itself and its add-ons (`config/lumio/keys.json`, never part of a config) and sets a key again where options.txt lost its line, as a game start without Lumio or without the add-on does.
+
+Experimental (2026-12-05): `ResetNumbers.add(ResetAll)` and `ResetNumbers.resetAll()`: a button at the very end of the window "Reset numbers" that clears much at once (name, a line under it, the button's text, what it says after the first click, what it clears); like every red button it clears on the second click within a few seconds. A note's "Open ›" to the window opens it scrolled to that button (`MacScreen.openEditAt`, internal).
+
+Experimental (2026-12-05): `WhatsNewNotes` (`show(modId, Note)`, `of`, `shown`, `changes`): a note of a mod for one player in What is new, at the top of the newest version on its tab, with an optional "Open ›" (`ResetNumbers.TITLE` or a feature's id). While it waits, its tab and Home have the dot and the window opens on its tab; once shown, it is gone from the next look and the mod's `seen` runs, so the mod can remember it. The changelog file stays the same for everyone.
+
+Stable (behaviour, no change of shape): a feature with parts (`addChild`), switched off and on again (`setEnabled`, its switch, `/lumio toggle`), brings back the parts that were on, also after a restart, and all of them when none is remembered. `setEnabled(true)` on one that is on already leaves its parts as they are.
+
+Stable (behaviour, no change of shape): a feature's settings are one list with its groups as sections, however many there are; tabs only where `alwaysTabbed()` asks for them. `AddonFeature.neverTabbed()` is deprecated: it has no effect any more. A panel's Look row stands at the end of the group "Look" (before in a group "Appearance"); `AddonPanel.lookIn(group)` still names another one. A feature made of parts (`addChild`) shows each part as an open section: its switch, then the rows of the part's own page, its Look row and sub-pages included; the search finds the parts and their rows.
+
+Stable (behaviour, no change of shape): `SettingFactory.action` with `destructive` asks before it runs: the first click changes the button's text to "Click again", a second click within 4 seconds runs the action, and without one the button goes back by itself. It keeps its width.
+
+Experimental (2026-12-05): `DebugNames` keeps player names out of what the debug tools write: `source(owner, names)` adds names to leave out (an add-on's party, who wrote in chat), `show(names)` is the debug tools' "Include names", `redact(text)` replaces every known name and every name in a chat place (after a rank, a party, guild or private message, a SkyBlock level) with `<player>` unless names are shown, `replace(text)` always. Lumio's Debug log file uses it.
+
+Experimental (2026-12-05): `LabelRoom` places a text whole or not at all: `LabelRoom.Fit.DISTANCE` and the `place` with a second rectangle for the distance alone are removed (only Lumio's waypoints used them). Lumio's waypoint labels no longer give way: each stays at its marker with its whole text, and where two overlap the farther one fades out until they are apart. The farther of two fades whatever their `AddonWaypoints.Rank` (`LOOK`, `SEEN` and `GUESS` rank alike now; `TARGET` and `SHARED` come first and never fade). `place(key, always, left, top, right, bottom)`, `room`, `hold` and `order` are unchanged.
+
+Experimental (2026-12-04): `InfoShortForms.of(segment, shorter)`: shorter forms of an info bar segment's text, shown one after the other where the whole text has no room; the bar never grows past the screen, its elements give way first. Info bar texts have their digits in equal cells, and a time keeps the room of two hour digits.
+
+Experimental (2026-12-04, behaviour): `WorldLabel.draw` starts a label on a whole screen pixel in both fonts (before only in the pixel font): half way between two pixels letters lost a row or a column.
+
+Experimental (2026-12-04): `WaypointLook.square(...)`, the flat square a far whole-block marker became, is removed again (it was in no release). A whole-block marker (`AddonWaypoints.Look.BLOCK...`, `SHARED`) is the real block at its real size at every distance; its label stands over it, with a beam beside it.
+
+Experimental (2026-12-04): `HudTheme.behindText()`: how bright it typically is behind the text in the theme drawn now, for the contrast of colored texts.
+
+Experimental (2026-12-04): `ShownFps.now()`: the frame rate as the info bar and the menu show it, the limit in force while the game runs at it.
+
+Experimental (2026-12-04): `SettingRows.table(key, label, rowRgb, columns)`: several `MultiToggle`s of the same things as one table with a tick per thing and column; the columns stay settings of their own, added to the feature too, without rows.
+
+Experimental (2026-12-04): `ResetNumbers` (`add(Tracker)`, `add(Saved)`, `link`): an add-on's lines in Lumio's window "Reset numbers", where what it counted is cleared, each button after a second click; `link(text)` is a quiet row for the end of a feature's sheet that opens it, and `AddonPage.pageLink(category, text, ResetNumbers.TITLE)` a link at the end of a page. The Look sheet of a panel has no "Reset position" and no "Back to theme default" any more: the HUD editor has "Reset place", and the sheet's first row goes back to the theme.
+
+Experimental (2026-12-04): `SettingRows.link(key, text, target, inCard)`: a quiet row for the end of a sheet that opens another feature's settings. `SettingRows.color(row, color)`: a color's swatch with its picker in a row of buttons. `SettingRows.viewOnly(choices)`: a row of chips over switches saved on their own, the row saves nothing; the search finds such a row by its options' names. `SettingRows.whenEmpty(field, text)`: the grey text of an empty text field instead of "Not set". Page outlines (`page_outlines.txt`) take a seventh column, search words: a row is found in the settings search by them (its old name), they are never shown.
+
+Experimental (2026-12-03): `FeatureGuard` (`of`, `shared`, `unnamed`; `tick`, `startTick`, `hud`, `world`, `slots`, `screen`; `wholly`, `letGo`, `off`): a feature's tick and draw listeners are registered through its guard, so one that fails is logged once and off until the game is started again (a shared reader is only skipped), and the rest of the frame is drawn as without it (`DrawBalance`). Panels (`AddonPanel.render`), `WorldLabels.add` and `SlotLayer.add` are guarded by Lumio itself, without any change in an add-on.
+
+Experimental (2026-12-02): `BoldText` (`width`, `fit`, `shadow`): bold text measured, cut and shadowed in the face really drawn (see-through bold text is drawn in the regular face in the Minecraft font). `PanelKit.headerTitleX`, `headerTitleEnd`, `HEADER_GAP`, `statusBeside`, and `headerStatus` with the title's end: a panel's status gives way to its title.
+
+Experimental (2026-12-02): `ChatClicks.addAnywhere(Listener)`: an add-on hears a click anywhere on the screen while the chat is open, asked last: only for a click that did nothing else (no link, line's button, tab, scroll bar, suggestion, the input with its drawn edges, HUD panel or other control over the chat, nor a listener of `ChatClicks.add`), and that did not close the chat's list of more tabs or take the keyboard from its search. `ChatClicks.add` is unchanged: only the open chat's box. The Diana Sphinx's "Answer with a click" uses the new one.
+Experimental (2026-12-02): `AddonWaypoints.Look.SHARED`, the strongest add-on marker, for a place another player posted (a shared rare mob): the whole block with a strong outline, fill and glow, the thicker slim beam `WaypointLook.strongBeam` (3 to 8 pixels at 1080 lines, `strongBeamHalfWidth`) with a soft glow in its color, and a label half as large again whose name (the text before its first " · ") is in the marker's color, the rest beside it with the distance. `AddonWaypoints.Rank.SHARED`: such a label is placed before every other, the current target's too, never gives way; of two, the nearer first (`LabelRoom.order` with an "above" pair). `WaypointLook.label` and `plainLabel` take a name color (0 for the usual white).
+Experimental: `Draw.wholeScreenPixels(menuPixels)`: a length made whole screen pixels where it is drawn, at least one. `WaypointLook.plainLabel` and `iconLabel` draw no soft glow behind the text any more, only a crisp drop of whole screen pixels (far away the glow smeared larger than the text).
+Experimental: `WaypointLook.dottedLine` winds its dots to face the camera, as the other quads; the see-through pass (every waypoint since 2026-12-01) had dropped them all.
+Experimental: `AddonWaypoints.distance(key, shown)` (`Shower.distance` with a default): whether an add-on's waypoint label names its distance (shown until set); without it the label is the name alone, the note under it stays, and where the whole text would touch another label nothing shows instead of the distance alone (the Diana markers leave it out within 50 blocks, as SBO does). Lumio eases a centered add-on label to its new middle when its text changes width, and renaming an add-on waypoint in place keeps it the same point (its label's settling and easing).
+Experimental: `ChatClicks.add(Listener)`: an add-on hears a click of the player's in the open chat that nothing else took (no line, link, button, tab, scroll bar, suggestion or the input), and only inside the open chat's box as it is drawn (the panel of Lumio's chat look, wherever it is moved and however it is sized, or the game's own chat lines while the look is off); a listener that returns true takes it.
+
+Experimental: world labels in the font they are drawn in. `WorldLabel.measuring(place)` / `measured(zoomBefore)`: measure a label's text at its size, as `draw` draws it (a width measured outside differs, most in the Minecraft font, and the label is not centered on its place); `WorldLabel.fontSize(size, guiScale)`: in the pixel font a label's size steps to whole screen pixels per label pixel (never below one), Lumio's font keeps its smooth size; `project` returns that size, a caller that sets `SIZE` itself after `place` passes it through `fontSize`; `draw` starts a pixel-font label on a whole screen pixel. `Draw.pixelFont()`, `Draw.wholePixelScale(scale, pixels)`, `Draw.pixelFontPixel(scale)`: whether text is drawn in the game's pixel font now, and its whole-pixel sizes (a drop shadow of one font pixel). `TextMeasures.generation()`: changes when the Font setting, the GUI scale or the loaded fonts change; a cache of widths, layouts or glyph runs keeps the generation it was made at and makes them again when it differs. `WaypointLook` labels put a middle dot between the name and the distance ("Guess · 77 m"; a name ending in its own dot gets none), and a plain label with the distance alone has no gap before it.
+
+Experimental: `AddonWaypoints.chatPicker(ChatPicker)` and `AddonWaypoints.picked(...)`: an add-on hears the player's click on a chat line's "+ Waypoint" (sender, what the player wrote, the place and its name) before Lumio makes its own temporary waypoint, and may show the place its own way instead (returns true). Lumio's own waypoints all show through walls now (the group look part "Through walls" is gone); `AddonWaypoints.Look.BEAM` places get the slim beam of `wideBeam`.
+
+## 1.37.0
+
+`AddonContext.registerSettingsUpgrade(name, step)`: a step on the add-on's saved settings, run before any feature reads them, so values can move to
+another feature or key. It runs for the settings file, a config saved in Configs and an imported one (none drops an old key before it), may run any number of
+times, and sees only the add-on's own sections and those no feature has any more. Before the first save after it changed something, the settings file as it
+was is kept beside it once (`config/lumio/addons/<add-on id>.before-<name>.bak`).
+
+`Action.key(mapping, place)`: a button's row shows a key beside it, for a key that does what the button does, also among a page's lead settings
+(`AddonPage.pageLead`). `AddonFeature.neverTabbed()`: the groups of a feature's settings stand under each other as sections, however many settings there are.
+`AddonPanel.lookIn(group)`: the panel's Look row stands at the end of one of its own groups instead of in "Appearance".
+
+`AddonPanel.defaultPlaceOn(screen, anchor, fromBottom, x, y, size)`: a default size of its own on a smaller screen too. It holds until the player sets a
+size, for the panel or for all. (Behaviour: a place and size that a preset of Lumio or of the add-on gives a panel count as not moved and not set.)
+
+## 1.36.0
+
+`AddonPanel.defaultPlaceOn(screen, anchor, fromBottom, x, y)` with `AddonPanel.Screen` (MEDIUM, about 640x360 GUI pixels; SMALL, about 480x270): another
+default place on a smaller screen, for a panel whose usual one covers the hotbar or leaves the screen there. It holds until the player moves the panel.
+
+## 1.35.0
+
+`AddonPage.linkRow(category, feature, group)`: a feature of another category page listed in this one's list as well, its own row with its switch
+that opens its own settings; it still lives on its own page (the search, the sidebar count and the tiles count it there). `AddonPage.grouped(category)`:
+a category page split into its features' groups however few they are (otherwise from eight on). `SettingFactory.derivedToggle(key, label, read,
+write)`: a switch that saves nothing itself, for one value shown in the settings of several features (the Diana panels' "Only what I have").
+
+Experimental: `LabelRoom` compares what labels really draw: callers pass the drawn rectangle (`WaypointLook.drawnBox`: a label with a background its box, a plain label its glyphs, an icon label its tile and text, at the label's size), not the box it is laid out in, and a text gives way only where it comes closer than `MARGIN_PIXELS` (3 screen pixels; `clear(guiScale)` sets the units, `clear()` takes screen pixels). `place(key, always, ...)` returns a `Fit` (`WHOLE`, `DISTANCE`, `NONE`): with a second rectangle, the distance alone where the whole text would touch; with a key (the same object every frame), it settles by `SETTLE_PIXELS` (a hidden text comes back only when clear by 5 pixels, a shown one goes only below 1); `always` keeps the text of the marker the line points to. `take` stays (no key, no fall-back), `GAP` is gone, `room` gives the room left. `order`'s first argument is now the marker the line points to (a route's next point or an add-on's target). `AddonWaypoints.rank(key, Rank)` (`LOOK`, `SEEN`, `GUESS`, `TARGET`; `Shower.rank` with a default): how an add-on's label ranks where labels meet, its current target first and always with its text, a thing seen before a guess.
+Stable (behaviour, no change of shape): Lumio's own outline (`EntityHighlighter.outlineWidth` above 0) is drawn as part of the entity's own draw, in the frames the game draws the entity, tested against the world's depth pixel by pixel (anything in front hides it, never through walls); it is asked for only by an entity the frame extracts, and laid only in a frame where the game drew its outlines anew; no outline for an entity that went or whose death animation began. When Lumio's outline cannot be drawn (a shader did not compile), an entity that asks for it is not outlined at all, rather than with the game's glow through walls.
+Experimental: `LabelRoom` (in `draw`, before inside Lumio's waypoints): keeps world labels from lying over each other, the one that matters most placed first and one that would touch it showing no text; add-ons that draw labels of their own place them by the same rule. `free` asks without placing, `hold` keeps a part of the screen (a nearer marker's own box) so later labels stay off it. `WaypointLook.labelWidth(Canvas, int, String, String)`, and `WaypointLook.label` with a number of 0 or less: the label with its background but no number disc, for a point that has no number.
+Experimental: `WaypointLook.wideBeam` (the beam of `AddonWaypoints.Look.BLOCK_BEAM`) is a slim column now: about a fifth of a block across, kept between 2 and 6 pixels on the screen at 1080 lines at any distance (its core alone was at least 6 pixels before, with 5 more of soft edge on each side); `wideBeamHalfWidth` gives that whole half width, soft edge included. Same signatures.
+
+Experimental: `HudEditor.drawGrid` fades its dots with `Draw.setAlpha`, as everything else drawn, so a drag's grid can fade in and out (it drew at full strength before).
+
+Experimental: `Sight.partlyVisible(Minecraft, AABB)`: whether any part of a box shows on the screen (its middle line at the head, chest, hips and feet, and its four upright edges); a block hides only where it is not see-through and its real shape lies on the line, so ice, glass, panes, bars, leaves and plants never hide and the open part of a fence, slab or stair lets the line pass. `SightLine` is its plain logic.
+
+Experimental: `AddonWaypoints.Look.BLOCK_STRONG` and `BLOCK_FAINT`: the whole block seen through walls, strong (a find) or faint (a place something may be); a faint one ranks below a solid marker where labels meet.
+
+Experimental: `Draw.plain()`: whether the panel being drawn is in the Plain style, text only over the game; its surfaces (glass, the header tile, chips, cards, slot fills) are left out by Lumio, and a chart that needs a body of its own (the profit ring) is best left out by the panel.
+
+Experimental: `PanelKit.simpleNameX()`: where a simple row's name starts; on a Plain panel right after its icon. On a Plain panel the icons, rings, bars and lines a panel draws get a dark edge from Lumio, as its text gets an outline.
+
+## 1.34.0
+
+`SettingFactory.preview(key, label, height, painter)`: a row that draws a small picture of what the settings around it do (the Diana markers in the
+guess color). `AddonPage.pageLink(category, text, target)`: quiet lines in a group "Elsewhere" under a category page's features, each leading to a
+page or a feature by its name.
+
+Experimental: `HudEditor.open()`: opens the HUD editor (a "Place on screen" button).
+
+## 1.33.0
+
+`AddonPage.pageLead(category, section, settings...)`: settings at the top of a category page, above its features (the Diana page's "Pause after",
+which applies to all of its features).
+
+Experimental: `ChatMarks.add(Marker)`: an add-on marks a chat line with the theme's accent behind it or dims it, the line itself unchanged (the
+Diana Sphinx's right answer among its options). Shown with Lumio's chat look.
+
+Experimental: `Sight.visible(client, point)`: whether a point is on screen and in line of sight (a cocoon's place, half a block above its stand).
+
+Experimental: `AddonWaypoints.note(key, text)`: a second line under an add-on waypoint's label, which then keeps a least size and stays bright
+(the Diana warp hint under its guess). `WaypointLook.wideBeam(...)`: a beam never thinner on the screen than a few pixels; the `BLOCK_BEAM` look uses it.
+
+## 1.32.0
+
+`SettingFactory.choice(key, label, default, names, style, options)`: a choice that offers only some of an enum's constants, in the order given; a
+saved value that is not one of them is not taken. For a time range that one panel offers and others do not (the Diana profit panel's "This event").
+
+Experimental: `AddonWaypoints.Look` and `AddonWaypoints.show(key, name, x, y, z, rgb, label, look)`: `FLAT` draws an add-on's waypoint as a flat
+marker on the block's top, without a beam and seen through walls with its label (the Diana burrow guess), with the distance in its label; `BEAM` is the look as before. `BLOCK`,
+`BLOCK_DIM` (never labelled) and `BLOCK_BEAM` followed later: the whole block outlined and tinted through walls (the Diana markers).
+
+Experimental: `ServerSounds.listen(Listener)`: the sounds the server plays at a place, with their id, place, volume and pitch, only observed (the note
+that comes with each point of the Diana spade's trail).
+
+Experimental: `DebugHooks.setFlag(name, on)` and `flag(name)`: named test switches the debug tools set; `flag` is false while the debug tools are
+off, so a public game never acts on one.
+
+Experimental: `ServerParticles.listenInDetail(DetailListener)`: the server's particles with their spread and speed as sent (servers use them as a
+code: a color, a kind), for the Diana burrow guess.
+
 ## 1.31.0
 
 `Changelog`: the format of a mod's `assets/<mod id>/changelog.txt` (versions with dates, Added, Changed and Fixed entries with an optional link to a feature), with `parse` and `path`. Lumio shows the changelog of every add-on that ships one in its What is new window, one tab per mod; an add-on needs no code for it.

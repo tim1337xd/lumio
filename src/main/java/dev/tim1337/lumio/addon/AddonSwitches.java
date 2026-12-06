@@ -3,6 +3,7 @@ package dev.tim1337.lumio.addon;
 import dev.tim1337.lumio.api.experimental.util.Logs;
 import dev.tim1337.lumio.api.experimental.util.ModFiles;
 import dev.tim1337.lumio.api.experimental.util.Threads;
+import dev.tim1337.lumio.util.DataFiles;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -10,7 +11,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.Locale;
@@ -66,36 +66,41 @@ public final class AddonSwitches {
 		root.add(DISABLED, list);
 		String text = root.toString();
 		// written off the game's thread; one writer, so the last switch is the one that stays
-		WRITER.execute(() -> {
-			try {
-				ModFiles.writeAtomically(file(), text);
-			} catch (IOException e) {
-				Logs.warn("Could not save which add-ons are on", e);
-			}
-		});
+		WRITER.execute(() -> write(file(), text));
+	}
+
+	static void write(Path file, String text) {
+		try {
+			DataFiles.write(file, text);
+		} catch (IOException e) {
+			Logs.warn("Could not save which add-ons are on", e);
+		}
 	}
 
 	private static Set<String> saved() {
 		if (saved != null) {
 			return saved;
 		}
-		saved = new LinkedHashSet<>();
-		Path file = file();
-		if (!Files.exists(file)) {
-			return saved;
-		}
-		try {
-			if (JsonParser.parseString(Files.readString(file)) instanceof JsonObject root && root.get(DISABLED) instanceof JsonArray list) {
-				for (JsonElement element : list) {
-					if (saved.size() < MOST && element.isJsonPrimitive()) {
-						saved.add(clean(element.getAsString()));
-					}
+		saved = read(file());
+		return saved;
+	}
+
+	/** @return the add-ons a file says are off; none without a file or with a broken one */
+	static Set<String> read(Path file) {
+		Set<String> off = DataFiles.read(file, AddonSwitches::parse);
+		return off == null ? new LinkedHashSet<>() : off;
+	}
+
+	private static Set<String> parse(String text) {
+		Set<String> off = new LinkedHashSet<>();
+		if (JsonParser.parseString(text).getAsJsonObject().get(DISABLED) instanceof JsonArray list) {
+			for (JsonElement element : list) {
+				if (off.size() < MOST && element.isJsonPrimitive()) {
+					off.add(clean(element.getAsString()));
 				}
 			}
-		} catch (IOException | RuntimeException e) {
-			Logs.warn("Could not read which add-ons are on; all are on", e);
 		}
-		return saved;
+		return off;
 	}
 
 	private static Path file() {
@@ -103,7 +108,7 @@ public final class AddonSwitches {
 	}
 
 	/** @return an add-on id from outside data: lower case, only letters, digits, "-" and "_", and not too long */
-	static String clean(String id) {
+	public static String clean(String id) {
 		StringBuilder out = new StringBuilder();
 		for (char c : id.strip().toLowerCase(Locale.ROOT).toCharArray()) {
 			if (out.length() < LONGEST_ID && (c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_')) {

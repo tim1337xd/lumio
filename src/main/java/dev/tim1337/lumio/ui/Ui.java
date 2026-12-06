@@ -5,11 +5,14 @@ import dev.tim1337.lumio.ModFeatures;
 import dev.tim1337.lumio.api.draw.Canvas;
 import dev.tim1337.lumio.api.experimental.draw.Draw;
 import dev.tim1337.lumio.api.experimental.draw.Radius;
+import dev.tim1337.lumio.api.experimental.draw.TextMeasures;
 import dev.tim1337.lumio.api.experimental.draw.TextScale;
 import dev.tim1337.lumio.api.experimental.util.Logs;
 import dev.tim1337.lumio.render.Arcs;
+import dev.tim1337.lumio.render.FileTexture;
 import dev.tim1337.lumio.render.GradientBlit;
 import dev.tim1337.lumio.render.LightWash;
+import dev.tim1337.lumio.render.PlainText;
 import dev.tim1337.lumio.render.RoundedShapes;
 
 import org.joml.Vector2f;
@@ -47,8 +50,12 @@ public final class Ui implements Canvas {
 	private static final int TEXT_CACHES = 33 * 2;
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private static final Map<String, Component>[] TEXTS = new Map[TEXT_CACHES];
+	/**
+	 * Widths of texts in the font of a size, in its glyph units: the size they are drawn at comes after the lookup, as panels of two sizes can share
+	 * a font size and still draw it at different ones (the game's font at 0.7 and 0.8: one and two screen pixels per font pixel).
+	 */
 	@SuppressWarnings({"unchecked", "rawtypes"})
-	private static final Map<String, Integer>[] WIDTHS = new Map[TEXT_CACHES];
+	private static final Map<String, Float>[] WIDTHS = new Map[TEXT_CACHES];
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private static final Map<String, Component>[] LYRIC_TEXTS = new Map[TEXT_CACHES];
 	@SuppressWarnings({"unchecked", "rawtypes"})
@@ -69,10 +76,25 @@ public final class Ui implements Canvas {
 
 	/** Applies the font setting; texts are re-laid out in the other font when it changes. */
 	private static void syncFont() {
-		boolean wanted = fontOverride != null ? fontOverride : ModFeatures.MENU != null && ModFeatures.MENU.gameFont();
+		boolean setting = ModFeatures.MENU != null && ModFeatures.MENU.gameFont();
+		boolean wanted = fontOverride != null ? fontOverride : setting;
 		// there are caches for both fonts (see slot), so switching the font for part of the screen is free
 		gameFont = wanted;
+		Draw.setPixelFont(wanted);
+		Minecraft client = Minecraft.getInstance();
+		if (client != null && MEASURES.changed(setting, client.getWindow().getGuiScale())) {
+			TextMeasures.changed();
+		}
+		if (TextMeasures.generation() != cachesAt) {
+			// the font setting, the GUI scale or the fonts themselves changed: every text measured before is measured again
+			cachesAt = TextMeasures.generation();
+			clearCaches();
+		}
 	}
+
+	/** Watches the font setting and the GUI scale for {@link TextMeasures}; the generation the caches here were made at. */
+	private static final MeasureWatch MEASURES = new MeasureWatch();
+	private static int cachesAt = Integer.MIN_VALUE;
 
 	/** Font override for part of the screen (the status bars): true for the game font, false for the mod font, null to follow the menu setting. */
 	private static Boolean fontOverride;
@@ -97,20 +119,9 @@ public final class Ui implements Canvas {
 
 	/** @return the game font's scale nearest to a size: it is a bitmap, and only a whole number of screen pixels per font pixel is sharp */
 	public static float gameFontUnit(float scale) {
-		float pixels = effectiveScale();
-		if (scale >= SMALLER_BELOW) {
-			return Math.max(1, Math.round(scale * pixels)) / pixels;
-		}
-		// Smaller, secondary text (units, sub-lines, badges): the bitmap cannot be shrunk a little. It takes the next smaller whole size where
-		// that is not much smaller (2 beside 3, 3 beside 4), and otherwise the full size; what draws it makes it dimmer instead.
-		int full = Math.max(1, Math.round(pixels));
-		int smaller = full - 1;
-		return (smaller >= 1 && smaller >= full * LEAST_SMALLER ? smaller : full) / pixels;
+		// smaller, secondary text takes a whole smaller size or the full one; what draws it makes it dimmer instead
+		return Draw.wholePixelScale(scale, effectiveScale());
 	}
-
-	/** Text asked below this size is secondary text; in the game's font it is never drawn below this share of the full size. */
-	private static final float SMALLER_BELOW = 0.95f;
-	private static final float LEAST_SMALLER = 0.66f;
 
 	/** @return whether text is drawn in the game's own font now: a bitmap, whose changes are shown at once and never rolled or shrunk */
 	public static boolean pixelFont() {
@@ -189,6 +200,9 @@ public final class Ui implements Canvas {
 
 	@Override
 	public void arc(float centerX, float centerY, float radius, float thickness, float from, float to, int color) {
+		if (outlined(color)) {
+			Arcs.add(graphics, centerX, centerY, radius, thickness + 2f * PLAIN_EDGE, from, to, plainEdge(color));
+		}
 		Arcs.add(graphics, centerX, centerY, radius, thickness, from, to, color);
 	}
 
@@ -506,6 +520,52 @@ public final class Ui implements Canvas {
 		return true;
 	}
 
+	// ------------------------------------------------------------------------------------------------ the outline of shapes on a Plain panel
+
+	/** How far the dark edge of an icon, ring, bar or line on a Plain panel reaches past it, in GUI pixels (2026-11-29: without a band behind, the
+	 * outline alone keeps them readable, as it does the text). */
+	public static final float PLAIN_EDGE = 0.75f;
+	/** How opaque that edge is, over a dark scene and over a bright one, as a share of the shape's own opacity. */
+	private static final float PLAIN_EDGE_ALPHA = 0.6f;
+	private static final float PLAIN_EDGE_ALPHA_BRIGHT = 0.9f;
+	/** Where the dark copies of an icon lie, around it in all eight directions. */
+	private static final int[] AROUND_X = {-1, 0, 1, -1, 1, -1, 0, 1};
+	private static final int[] AROUND_Y = {-1, -1, -1, 0, 0, 1, 1, 1};
+	/** While a dark edge is drawn: it gets none of its own. */
+	private boolean edging;
+
+	/** @return whether a shape of this color gets a dark edge: on a Plain panel, when it is seen at all */
+	private boolean outlined(int color) {
+		return !edging && HudStyle.plain() && (color >>> 24) > 0;
+	}
+
+	/** @return the dark edge's color for a shape of this color: as opaque as the shape, more so over a bright scene */
+	public static int plainEdge(int color) {
+		float opacity = (color >>> 24) / 255f * Mth.lerp(dev.tim1337.lumio.render.PlainVeil.bright(), PLAIN_EDGE_ALPHA, PLAIN_EDGE_ALPHA_BRIGHT);
+		return Mth.clamp(Math.round(opacity * 255f), 0, 255) << 24 | PlainColors.OUTLINE_RGB;
+	}
+
+	/** Draws without dark edges: for a shape made of pieces, which draws all its edges first and then all its fills, so no edge cuts into a piece before it. */
+	public void withoutEdges(Runnable drawing) {
+		boolean before = edging;
+		edging = true;
+		try {
+			drawing.run();
+		} finally {
+			edging = before;
+		}
+	}
+
+	/** Draws the dark edge of a rounded shape on a Plain panel: the shape a little larger, under it. */
+	private void edgeOf(float x, float y, float width, float height, float radius, int color) {
+		edging = true;
+		try {
+			roundedSmooth(x - PLAIN_EDGE, y - PLAIN_EDGE, width + 2f * PLAIN_EDGE, height + 2f * PLAIN_EDGE, radius + PLAIN_EDGE, plainEdge(color));
+		} finally {
+			edging = false;
+		}
+	}
+
 	private void leaveScreenPixels(boolean scaled) {
 		if (scaled) {
 			graphics.pose().popMatrix();
@@ -513,6 +573,9 @@ public final class Ui implements Canvas {
 	}
 
 	public void rounded(int x, int y, int width, int height, float radius, int color) {
+		if (outlined(color)) {
+			edgeOf(x, y, width, height, radius, color);
+		}
 		shape(x, y, width, height, radius, color, true, true);
 	}
 
@@ -525,6 +588,9 @@ public final class Ui implements Canvas {
 	public void roundedSmooth(float x, float y, float width, float height, float radius, int color) {
 		if (width <= 0f || height <= 0f || (color >>> 24) == 0) {
 			return;
+		}
+		if (outlined(color)) {
+			edgeOf(x, y, width, height, radius, color);
 		}
 		int scale = scale();
 		int px = Math.round(x * scale);
@@ -820,6 +886,8 @@ public final class Ui implements Canvas {
 		LYRIC_SEQUENCES.clear();
 		FITTED.clear();
 		WRAPPED.clear();
+		RUNS.clear();
+		PLAIN_RUNS.clear();
 	}
 
 	/**
@@ -954,7 +1022,18 @@ public final class Ui implements Canvas {
 
 	/** Draws one of the mod's icons (white shapes, tinted with the color) at the given size in menu pixels. */
 	public void icon(String name, int x, int y, int size, int color) {
-		graphics.blit(RenderPipelines.GUI_TEXTURED, ICONS.computeIfAbsent(name, Ui::iconTexture), x, y, 0f, 0f, size, size, 128, 128, 128, 128, a(color));
+		Identifier texture = ICONS.computeIfAbsent(name, Ui::iconTexture);
+		if (outlined(color)) {
+			int edge = a(plainEdge(color));
+			var pose = graphics.pose();
+			for (int i = 0; i < AROUND_X.length; i++) {
+				pose.pushMatrix();
+				pose.translate(AROUND_X[i] * PLAIN_EDGE, AROUND_Y[i] * PLAIN_EDGE);
+				graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0f, 0f, size, size, 128, 128, 128, 128, edge);
+				pose.popMatrix();
+			}
+		}
+		graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0f, 0f, size, size, 128, 128, 128, 128, a(color));
 	}
 
 	/** The side of an icon's picture, in its pixels. */
@@ -1006,6 +1085,16 @@ public final class Ui implements Canvas {
 		pose.pushMatrix();
 		pose.translate(x, y);
 		pose.scale(scale, scale);
+		if (outlined(color)) {
+			int edge = a(plainEdge(color));
+			for (int i = 0; i < AROUND_X.length; i++) {
+				pose.pushMatrix();
+				pose.translate(AROUND_X[i] * PLAIN_EDGE / scale, AROUND_Y[i] * PLAIN_EDGE / scale);
+				graphics.blit(RenderPipelines.GUI_TEXTURED, texture, 0, 0, (float) shape[0], (float) shape[1], shape[2], shape[3], shape[2], shape[3], ICON_PIXELS,
+					ICON_PIXELS, edge);
+				pose.popMatrix();
+			}
+		}
 		graphics.blit(RenderPipelines.GUI_TEXTURED, texture, 0, 0, (float) shape[0], (float) shape[1], shape[2], shape[3], shape[2], shape[3], ICON_PIXELS, ICON_PIXELS,
 			a(color));
 		pose.popMatrix();
@@ -1051,8 +1140,9 @@ public final class Ui implements Canvas {
 		Identifier id = Lumio.id("textures/gui/icon_" + name + ".png");
 		if (Minecraft.getInstance().getResourceManager().getResource(id).isEmpty()) {
 			Logs.warn("There is no icon called {}", name);
-			return Lumio.id("textures/gui/icon_sliders.png");
+			id = Lumio.id("textures/gui/icon_sliders.png");
 		}
+		FileTexture.load(id);
 		return id;
 	}
 
@@ -1534,19 +1624,19 @@ public final class Ui implements Canvas {
 	/** @return the text width in menu pixels; cached per text because measuring is comparatively slow */
 	public int width(String text) {
 		int quarters = baseQuarters();
-		Map<String, Integer> cache = WIDTHS[slot(quarters)];
+		Map<String, Float> cache = WIDTHS[slot(quarters)];
 		if (cache == null) {
 			cache = WIDTHS[slot(quarters)] = new HashMap<>();
 		}
-		Integer found = cache.get(text);
+		Float found = cache.get(text);
 		if (found == null) {
 			if (cache.size() > 3000) {
 				cache.clear();
 			}
-			found = (int) Math.ceil(units(font, null, text, quarters, quarters / 4f) * (gameFont ? gameFontUnit(1f) : 4.0 / quarters));
+			found = units(font, null, text, quarters, quarters / 4f);
 			cache.put(text, found);
 		}
-		return found;
+		return (int) Math.ceil(found * (gameFont ? gameFontUnit(1f) : 4.0 / quarters));
 	}
 	/** Bound of the remembered fits and wraps; menus show far fewer different texts at once. */
 	private static final int LAYOUT_CACHE_LIMIT = 2000;
@@ -1578,8 +1668,8 @@ public final class Ui implements Canvas {
 		return lines;
 	}
 
-	/** The last wrap of a text: menus wrap the same text to the same width every frame. */
-	private record Wrapped(int maxWidth, int maxLines, int slot, List<String> lines) {
+	/** The last wrap of a text, with the screen pixels per menu pixel it was made at: menus wrap the same text to the same width every frame. */
+	private record Wrapped(int maxWidth, int maxLines, int slot, float pixels, List<String> lines) {
 	}
 
 	private static final Map<String, Wrapped> WRAPPED = new HashMap<>();
@@ -1594,14 +1684,14 @@ public final class Ui implements Canvas {
 		}
 		int slot = slot(baseQuarters());
 		Wrapped last = WRAPPED.get(text);
-		if (last != null && last.maxWidth() == maxWidth && last.maxLines() == maxLines && last.slot() == slot) {
+		if (last != null && last.maxWidth() == maxWidth && last.maxLines() == maxLines && last.slot() == slot && last.pixels() == effectiveScale()) {
 			return last.lines();
 		}
 		List<String> lines = List.copyOf(wrapNow(text, maxWidth, maxLines));
 		if (WRAPPED.size() > LAYOUT_CACHE_LIMIT) {
 			WRAPPED.clear();
 		}
-		WRAPPED.put(text, new Wrapped(maxWidth, maxLines, slot, lines));
+		WRAPPED.put(text, new Wrapped(maxWidth, maxLines, slot, effectiveScale(), lines));
 		return lines;
 	}
 
@@ -1638,8 +1728,8 @@ public final class Ui implements Canvas {
 		return lines;
 	}
 
-	/** The last truncation of a text: shortening it measures it once per removed character, too slow to repeat every frame. */
-	private record Fitted(float maxWidth, float scale, int slot, String result) {
+	/** The last truncation of a text, with the screen pixels per menu pixel it was made at: shortening it measures it once per removed character, too slow to repeat every frame. */
+	private record Fitted(float maxWidth, float scale, int slot, float pixels, String result) {
 	}
 
 	private static final Map<String, Fitted> FITTED = new HashMap<>();
@@ -1647,14 +1737,15 @@ public final class Ui implements Canvas {
 	/** @return the remembered truncation of the text for this width and scale, or null */
 	private static String fitted(String text, float maxWidth, float scale, int slot) {
 		Fitted last = FITTED.get(text);
-		return last != null && last.maxWidth() == maxWidth && last.scale() == scale && last.slot() == slot ? last.result() : null;
+		return last != null && last.maxWidth() == maxWidth && last.scale() == scale && last.slot() == slot && last.pixels() == effectiveScale() ? last.result()
+			: null;
 	}
 
 	private static String rememberFit(String text, float maxWidth, float scale, int slot, String result) {
 		if (FITTED.size() > LAYOUT_CACHE_LIMIT) {
 			FITTED.clear();
 		}
-		FITTED.put(text, new Fitted(maxWidth, scale, slot, result));
+		FITTED.put(text, new Fitted(maxWidth, scale, slot, effectiveScale(), result));
 		return result;
 	}
 
@@ -1778,12 +1869,12 @@ public final class Ui implements Canvas {
 			pose.translate(cursor, 0f);
 			if (i % 2 == 0) {
 				Component run = face == null ? styled(runs[i], quarters) : styledIn(face, runs[i], quarters);
-				graphics.text(font, run, 0, 0, a(color), false);
+				put(graphics, font, run, 0, a(color), false);
 				cursor += font.width(run);
 			} else {
 				Component run = plainRun(runs[i]);
 				pose.scale(symbolScale, symbolScale);
-				graphics.text(font, run, 0, 0, a(color), false);
+				put(graphics, font, run, 0, a(color), false);
 				cursor += font.width(run) * symbolScale;
 			}
 			pose.popMatrix();
@@ -1807,14 +1898,29 @@ public final class Ui implements Canvas {
 			return;
 		}
 		Component styledText = styled(text, size);
-		graphics.text(font, styledText, 0, 0, a(color), false);
-		if (!gameFont && size <= SMALL_TEXT) {
+		put(graphics, font, styledText, 0, a(color), false);
+		if (!gameFont && size <= SMALL_TEXT && !HudStyle.plain()) {
 			// Small text (a scaled-down panel at a small GUI scale) has strokes thinner than a pixel, which render as an unreadable faint gray: draw
 			// it again one screen pixel to the side, which thickens the strokes by a pixel.
 			// the mod fonts are drawn in screen pixels, so one unit here is one screen pixel
-			graphics.text(font, styledText, 1, 0, a(Ui.withOpacity(color, 0.3f)), false);
+			put(graphics, font, styledText, 1, a(Ui.withOpacity(color, 0.3f)), false);
 		}
 		pose.popMatrix();
+	}
+
+	/** Draws a text as the game does, or outlined while a Plain panel draws (with the game's shadow until the outlined letters are ready). */
+	private static void put(GuiGraphicsExtractor graphics, Font font, Component text, int x, int color, boolean shadow) {
+		if (HudStyle.plain() && PlainText.draw(graphics, font, text, x, 0, color)) {
+			return;
+		}
+		graphics.text(font, text, x, 0, color, shadow || HudStyle.plain());
+	}
+
+	private static void put(GuiGraphicsExtractor graphics, Font font, FormattedCharSequence text, int x, int color, boolean shadow) {
+		if (HudStyle.plain() && PlainText.draw(graphics, font, text, x, 0, color)) {
+			return;
+		}
+		graphics.text(font, text, x, 0, color, shadow || HudStyle.plain());
 	}
 
 	/** Text of this size or smaller (in quarter menu pixels, like the fonts) is drawn slightly bolder. */
@@ -1924,9 +2030,9 @@ public final class Ui implements Canvas {
 		} else if (!TextCenter.drawnBold(gameFont, a(color) >>> 24, false)) {
 			// the game's font has no bold of its own: its bold is the glyph drawn twice side by side, and where the two lie over each other
 			// see-through text is brighter, which reads as a smear. Dim text is drawn once.
-			graphics.text(font, styled(text, quarters), 0, 0, a(color), false);
+			put(graphics, font, styled(text, quarters), 0, a(color), false);
 		} else {
-			graphics.text(font, styledIn(face, text, quarters), 0, 0, a(color), false);
+			put(graphics, font, styledIn(face, text, quarters), 0, a(color), false);
 		}
 		pose.popMatrix();
 	}
@@ -2018,8 +2124,8 @@ public final class Ui implements Canvas {
 	/** Font size of regular menu text in menu pixels, the "em" the tracking is measured in. */
 	private static final float EM = 9f;
 
-	/** A section label split into letters, with where each starts, for one size and font. */
-	private record Letters(String[] letters, float[] offsets, int quarters, boolean gameFont) {
+	/** A section label split into letters, with where each starts, for one size (screen pixels per menu pixel) and font. */
+	private record Letters(String[] letters, float[] offsets, float pixels, boolean gameFont) {
 	}
 
 	/**
@@ -2028,9 +2134,9 @@ public final class Ui implements Canvas {
 	 */
 	public void sectionLabel(String text, float x, float y, int color) {
 		float scale = TextScale.SMALL;
-		int quarters = Mth.clamp(Math.round(effectiveScale() * scale * 4f), 4, MAX_QUARTERS);
+		float pixels = effectiveScale();
 		Letters letters = LETTERS.get(text);
-		if (letters == null || letters.quarters != quarters || letters.gameFont != gameFont) {
+		if (letters == null || letters.pixels != pixels || letters.gameFont != gameFont) {
 			if (LETTERS.size() >= MAX_LETTER_LABELS) {
 				LETTERS.clear();
 			}
@@ -2044,7 +2150,7 @@ public final class Ui implements Canvas {
 				offsets[i] = at;
 				at += boldWidthScaled(parts[i], scale) + tracking;
 			}
-			letters = new Letters(parts, offsets, quarters, gameFont);
+			letters = new Letters(parts, offsets, pixels, gameFont);
 			LETTERS.put(text, letters);
 		}
 		for (int i = 0; i < letters.letters.length; i++) {
@@ -2178,10 +2284,11 @@ public final class Ui implements Canvas {
 			if (cache.size() > 3000) {
 				cache.clear();
 			}
-			found = font.width(lyricStyled(text, quarters)) * fontUnit(scale, quarters);
+			found = (float) font.width(lyricStyled(text, quarters));
 			cache.put(text, found);
 		}
-		return found;
+		// in glyph units in the cache: a line's size changes within one font size
+		return found * fontUnit(scale, quarters);
 	}
 
 	/** @return the width of a lyric line in the lyrics font, in menu pixels */
@@ -2226,7 +2333,7 @@ public final class Ui implements Canvas {
 			}
 			Component styled = lyricStyled(parts[i], quarters);
 			if ((colors[i] >>> 24) != 0) {
-				graphics.text(font, styled, offset, 0, colors[i], false);
+				put(graphics, font, styled, offset, colors[i], false);
 			}
 			offset += font.width(styled);
 		}
@@ -2249,7 +2356,7 @@ public final class Ui implements Canvas {
 			}
 			Component styled = bold ? boldStyled(parts[i], quarters) : styled(parts[i], quarters);
 			if ((colors[i] >>> 24) != 0) {
-				graphics.text(font, styled, offset, 0, colors[i], false);
+				put(graphics, font, styled, offset, colors[i], false);
 			}
 			offset += font.width(styled);
 		}
@@ -2266,7 +2373,7 @@ public final class Ui implements Canvas {
 		pose.translate(Math.round(x * effective) / effective, Math.round(y * effective) / effective);
 		float factor = fontUnit(scale, quarters);
 		pose.scale(factor, factor);
-		graphics.text(font, lyricStyled(text, quarters), 0, 0, color, false);
+		put(graphics, font, lyricStyled(text, quarters), 0, color, false);
 		pose.popMatrix();
 	}
 
@@ -2401,7 +2508,7 @@ public final class Ui implements Canvas {
 			pose.translate(cursor, 0f);
 			float pieceScale = piece.symbols() ? symbolScale : 1f;
 			pose.scale(pieceScale, pieceScale);
-			graphics.text(font, HudStyle.readable(piece.text()), 0, 0, color, shadow);
+			put(graphics, font, HudStyle.readable(piece.text()), 0, color, shadow);
 			pose.popMatrix();
 			cursor += font.width(piece.text()) * pieceScale;
 		}

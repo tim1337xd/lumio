@@ -46,7 +46,7 @@ final class MenuStep implements SetupStep {
 		Ui ui = kit.ui;
 		Palette palette = ui.palette;
 		SetupChoices choices = screen.choices;
-		int top = kit.heading("Your main menu", "Pick how the game greets you. You can switch any time in the menu settings.", x, y, width)
+		int top = kit.heading("Your main menu", "Pick how the game greets you. You can switch any time under Interface › Main menu.", x, y, width)
 			+ SECTION_GAP;
 
 		// the cards: as tall as the pictures in the mockup's shape, or less where the switches below would not fit

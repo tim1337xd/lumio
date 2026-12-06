@@ -3,13 +3,12 @@ package dev.tim1337.lumio.menu;
 import dev.tim1337.lumio.hud.HudPanelFeature;
 import dev.tim1337.lumio.hud.PanelLook;
 import dev.tim1337.lumio.ModFeatures;
-import dev.tim1337.lumio.api.experimental.draw.Radius;
+import dev.tim1337.lumio.api.experimental.ui.ResetNumbers;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
 import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.FeatureManager;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
 import dev.tim1337.lumio.config.setting.FeatureSwitchSetting;
-import dev.tim1337.lumio.config.PageOutline;
 import dev.tim1337.lumio.config.setting.ButtonSetting;
 import dev.tim1337.lumio.config.setting.ColorSetting;
 import dev.tim1337.lumio.config.setting.EnumSetting;
@@ -23,7 +22,6 @@ import dev.tim1337.lumio.ui.CreditsScreen;
 import dev.tim1337.lumio.ui.Glass;
 import dev.tim1337.lumio.ui.HudGridSize;
 import dev.tim1337.lumio.ui.HudSnapMode;
-import dev.tim1337.lumio.ui.HudStyle;
 import dev.tim1337.lumio.ui.MacScreen;
 import dev.tim1337.lumio.config.setting.ColoredColorsSetting;
 import dev.tim1337.lumio.config.setting.DerivedEnumSetting;
@@ -34,17 +32,14 @@ import dev.tim1337.lumio.config.setting.SmallSwitchSetting;
 import dev.tim1337.lumio.render.ColoredFlow;
 import dev.tim1337.lumio.render.GlassPanes;
 import dev.tim1337.lumio.ui.EditableHud;
-import dev.tim1337.lumio.ui.FeaturePreview;
+import dev.tim1337.lumio.ui.PanelStyle;
 import dev.tim1337.lumio.ui.PanelTheme;
 import dev.tim1337.lumio.ui.ColoredCustomizeScreen;
 import dev.tim1337.lumio.ui.ColoredMood;
 import dev.tim1337.lumio.ui.MacTheme;
 import dev.tim1337.lumio.ui.PagePreview;
-import dev.tim1337.lumio.ui.Palette;
 import dev.tim1337.lumio.ui.Swatch;
-import dev.tim1337.lumio.ui.Ui;
 import dev.tim1337.lumio.ui.UiGlow;
-import dev.tim1337.lumio.ui.controls.SwitchControl;
 import dev.tim1337.lumio.ui.setup.SetupScreen;
 import dev.tim1337.lumio.util.ModVersion;
 
@@ -59,7 +54,6 @@ import net.minecraft.util.Mth;
 import dev.tim1337.lumio.ui.Confirm;
 import dev.tim1337.lumio.ui.Toasts;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -119,7 +113,7 @@ public class MenuFeature extends Feature {
 	private static final String GLOW_SHAPE = "Glow · Shape and motion";
 	private static final String GLOW_BACKGROUND = "Glow · Background";
 	/** The tabs without anything to preview: the settings take the whole width there. */
-	private static final Set<String> NO_PREVIEW = Set.of("Window and sound", "About");
+	static final Set<String> NO_PREVIEW = Set.of("Window and sound", "About");
 	private static final Set<String> TWO_COLUMNS = Set.of("Glass", "Glow", "HUD");
 	private static final String HUD_LOOK = "HUD · HUD theme";
 	private static final String HUD_SIZE = "HUD · Size and text";
@@ -150,7 +144,7 @@ public class MenuFeature extends Feature {
 	private final FloatSetting glassBlur = add(new FloatSetting("glass_blur", Component.literal("Blur"), 0.55f, 0f, 1f, 2).percent(), GLASS);
 
 	private final EnumSetting<MacTheme> theme = add(new EnumSetting<>("theme", Component.literal("Theme"), MacTheme.DARK, MacTheme::displayName, EnumSetting.Style.RADIO)
-		.withOptionCards(MenuFeature::themeCard).optionCardsInGroup(), APPEARANCE);
+		.withOptionCards(ThemeCards::card).optionCardsInGroup(), APPEARANCE);
 	private final EnumSetting<Accent> accent = add(new EnumSetting<>("accent", Component.literal("Accent color"), Accent.BLUE, Accent::displayName, EnumSetting.Style.SWATCHES), APPEARANCE);
 	private final ColorSetting customAccent = add(new ColorSetting("custom_accent", Component.literal("Custom color"), SystemColors.BLUE_RGB).ownColorOnly(), APPEARANCE);
 	private final ColoredColorsSetting coloredColors = add(new ColoredColorsSetting("colored_colors", Component.literal("Colors")), APPEARANCE);
@@ -207,7 +201,12 @@ public class MenuFeature extends Feature {
 		GLASS("Glass", MacTheme.GLASS),
 		DARK("Dark", MacTheme.DARK),
 		LIGHT("Light", MacTheme.LIGHT),
-		COLORED("Colored", MacTheme.COLORED);
+		COLORED("Colored", MacTheme.COLORED),
+		/**
+		 * The Plain look (2026-11-29: the Panel style moved into the theme): the panels' text only, over the game; what still has a color (bars,
+		 * rings, accents) follows the menu's theme.
+		 */
+		PLAIN("Plain", null);
 
 		private final Component displayName;
 		private final MacTheme theme;
@@ -303,7 +302,13 @@ public class MenuFeature extends Feature {
 	private final FloatSetting glassRefraction = add(new FloatSetting("glass_refraction", Component.literal("Refraction"), 0.6f, 0f, 1f, 2).percent(), GLASS);
 	private final FloatSetting glassDispersion = add(new FloatSetting("glass_dispersion", Component.literal("Dispersion"), 0.35f, 0f, 1f, 2).percent(), GLASS);
 
-	private final EnumSetting<HudTheme> hudTheme = add(new EnumSetting<>("hud_theme", Component.literal("Theme"), HudTheme.MENU, HudTheme::displayName, EnumSetting.Style.SEGMENTED));
+	private final EnumSetting<HudTheme> hudTheme = add(new EnumSetting<>("hud_theme", Component.literal("Theme"), HudTheme.MENU, HudTheme::displayName, EnumSetting.Style.DROPDOWN));
+	/**
+	 * The glass theme set before Plain was chosen, kept without a row: going back from Plain returns to it, and a single panel set to Glass while the
+	 * theme is Plain is drawn in it.
+	 */
+	private final EnumSetting<HudTheme> hudGlassTheme = add(new EnumSetting<>("hud_glass_theme", Component.literal("Glass theme"), HudTheme.MENU,
+		HudTheme::displayName, EnumSetting.Style.DROPDOWN));
 	/** The depth effect of the HUD panels (shadow, lit edge, gloss); each element can also have it on or off by itself. */
 	private final BooleanSetting hudDepth = add(new BooleanSetting("hud_depth", Component.literal("Depth effect"), true));
 	// how the HUD editor snaps: set in its Snap menu, kept with the rest of the menu's settings
@@ -316,7 +321,11 @@ public class MenuFeature extends Feature {
 	// the global HUD theme: what a HUD panel looks like while it is set to the theme (see PanelLook); the theme and the depth effect are the two above
 	private static final String HUD_THEME = HUD_LOOK;
 	private final ColorSetting hudAccent = add(new ColorSetting("hud_accent", Component.literal("Accent"), SystemColors.BLUE_RGB).menuByDefault(), HUD_THEME);
-	private final BooleanSetting hudBackground = add(new BooleanSetting("hud_background", Component.literal("Background"), true), HUD_THEME);
+	/** The saved key of the style of all panels before it became the theme "Plain" (2026-11-29), read once by {@link #load}. */
+	private static final String OLD_PANEL_STYLE = "hud_panel_style";
+	/** How dark the veil behind Plain text gets: none, adapting to the scene behind the panel, or always strong; none by default (2026-11-29), the outline carries the text. */
+	private final EnumSetting<PanelStyle.Backing> hudPlainBacking = add(new EnumSetting<>("hud_plain_backing", Component.literal("Plain text backing"),
+		PanelStyle.Backing.OFF, PanelStyle.Backing::displayName, EnumSetting.Style.SEGMENTED), HUD_THEME);
 	private final FloatSetting hudSeeThrough = add(new FloatSetting("hud_see_through", Component.literal("See-through"), 0f, 0f, 0.8f, 2).percent().step(0.05f), HUD_THEME);
 	private final BooleanSetting hudGlowOn = add(new BooleanSetting("hud_glow", Component.literal("Glow"), true), HUD_THEME,
 		"Around HUD panels; look in the Glow tab");
@@ -351,6 +360,8 @@ public class MenuFeature extends Feature {
 	private final FloatSetting paneY = add(new FloatSetting("menu_pane_y", Component.literal("Settings window down"), 0.5f, 0f, 1f, 3));
 	/** The version of each mod last seen in What is new, "lumio=1.0.0-beta.2;lumio-skyblock=1.0.0-beta.2". Not shared. */
 	private final StringSetting whatsNewSeen = add(new StringSetting("whats_new_seen", Component.literal("What is new, seen"), "", false));
+	/** Whether the player chose "Don't show again" on the Home notice about the 26.3 start crash. Not shared. */
+	private final BooleanSetting startNoticeHidden = add(new BooleanSetting("start_notice_hidden", Component.literal("Start crash notice hidden"), false));
 
 	private final BooleanSetting animations = add(new BooleanSetting("animations", Component.literal("Animations"), true));
 	private final BooleanSetting animationsReduced = add(new BooleanSetting("animations_reduced", Component.literal("Reduced animations"), false));
@@ -390,17 +401,28 @@ public class MenuFeature extends Feature {
 		glowStrength.disabledWhen(() -> !glow.get(), GLOW_OFF);
 		// Soft glow only weakens the HUD's glow; while the glow tab's Glow is off there is no glow anywhere to weaken
 		hudGlowSoft.under(hudGlowOn);
-		// while the glow tab's Glow is off there is no glow anywhere: the HUD's rows for it can not apply and are not shown
-		hudGlowOn.visibleWhen(glow::get);
-		hudGlowSoft.visibleWhen(() -> glow.get() && hudGlowOn.get());
-		// how see-through the backing is only matters while the panels have one
-		hudSeeThrough.under(hudBackground);
+		// while the glow tab's Glow is off there is no glow anywhere: the HUD's rows for it can not apply and are not shown (below)
+		hudGlowSoft.visibleWhen(() -> glow.get() && hudGlowOn.get() && !plainTheme());
+		// the glass's own rows only with a glass theme, the veil only where something is Plain
+		hudGlowOn.visibleWhen(() -> glow.get() && !plainTheme());
+		hudSeeThrough.visibleWhen(() -> !plainTheme());
+		hudDepth.visibleWhen(() -> !plainTheme());
+		hudPlainBacking.visibleWhen(this::anyPlain);
+		// with a glass theme the row is there only for the elements set to Plain on their own: say so, or it looks out of place
+		hudPlainBacking.setDescription(() -> plainTheme() ? null : "For the elements set to Plain");
+		hudGlassTheme.visibleWhen(() -> false);
 		// a HUD panel that follows the HUD theme keeps its own copy of these values (PanelLook): a change here must reach the panels at once.
-		// Without this, Background, See-through, Glow, Size, width and spacing changed only in the menu and did nothing until the next start.
-		for (Setting<?> source : new Setting<?>[]{hudAccent, hudBackground, hudSeeThrough, hudGlowOn, hudGlowSoft, hudSize, hudWidthMode, hudWidth,
-			hudLineSpacing}) {
+		// Without this, the style, See-through, Glow, Size, width and spacing changed only in the menu and did nothing until the next start.
+		for (Setting<?> source : new Setting<?>[]{hudAccent, hudSeeThrough, hudGlowOn, hudGlowSoft, hudSize, hudWidthMode, hudWidth, hudLineSpacing}) {
 			source.whenSet(PanelLook::settleAll);
 		}
+		// a glass theme chosen is remembered, so going back from Plain returns to it
+		hudTheme.whenSet(() -> {
+			if (hudTheme.get() != HudTheme.PLAIN) {
+				hudGlassTheme.set(hudTheme.get());
+			}
+			PanelLook.settleAll();
+		});
 		// the glow's own colors belong to "Own"; "Theme colors" only where a Colored theme is in use
 		glowColorsRow.under(glowFrom, () -> glowFrom.get() == GlowSource.OWN);
 		glassRefraction.under(shaderGlass);
@@ -432,6 +454,8 @@ public class MenuFeature extends Feature {
 		paneFloating.hideFromRecent();
 		paneX.hideFromRecent();
 		paneY.hideFromRecent();
+		startNoticeHidden.hideFromRecent();
+		startNoticeHidden.hideFromSearch();
 		add(new InfoSetting("about_version", Component.literal("Version"), ModVersion::display), ABOUT);
 		add(new ButtonSetting("changelog", Component.literal("What is new"), Component.literal("Changelog"), false, () -> {
 			var client = Minecraft.getInstance();
@@ -453,6 +477,15 @@ public class MenuFeature extends Feature {
 		add(new ButtonSetting("restore_previous", Component.literal("Undo last update"),
 			Component.literal("Restore previous version"), false, dev.tim1337.lumio.update.Updates::restore).confirm(), UPDATES)
 			.visibleWhen(dev.tim1337.lumio.update.Updates::canRestore);
+		// what the add-ons counted; only there while one registered something to clear
+		ButtonSetting resetNumbers = new ButtonSetting("reset_numbers", Component.literal(ResetNumbers.TITLE), Component.literal("Open…"), false,
+			() -> MacScreen.openSubPage(ResetNumbersPage.view())) {
+			@Override
+			public String searchWords() {
+				return ResetNumbersPage.searchWords();
+			}
+		};
+		add(resetNumbers, HELP, "What your trackers counted").visibleWhen(() -> !ResetNumbers.isEmpty());
 		// the last row of About: rare and risky, out of the way
 		add(new ButtonSetting("reset_all", Component.literal("Reset everything"), Component.literal("Reset…"), true, MenuFeature::askResetAll), ABOUT,
 			"The window mode stays");
@@ -495,6 +528,13 @@ public class MenuFeature extends Feature {
 	@Override
 	public void load(JsonObject json) {
 		super.load(json);
+		if (dev.tim1337.lumio.hud.PlainMigration.becomesPlain(json, dev.tim1337.lumio.hud.PlainMigration.HUD_BACKGROUND, OLD_PANEL_STYLE)
+			|| dev.tim1337.lumio.hud.PlainMigration.themeBecomesPlain(json, OLD_PANEL_STYLE, hudTheme.key())) {
+			// the HUD theme's Background switch was off, or the Panel style was Plain: all panels keep that look as the theme Plain, once, and the
+			// theme set before is remembered for going back to glass
+			hudGlassTheme.set(hudTheme.get());
+			hudTheme.set(HudTheme.PLAIN);
+		}
 		// a config from before "Color from" keeps its look: where a Colored theme is used its windows glow in the theme's colors (as they always
 		// did) and the others in the own colors; elsewhere the own colors, which every theme used
 		if (!json.has(GLOW_FROM_KEY)) {
@@ -594,7 +634,7 @@ public class MenuFeature extends Feature {
 			put(map, GLOW_COLOR, glowFrom, glowColorsRow);
 			put(map, GLOW_SHAPE, glowSize, glowSpeed, glowBlend);
 			put(map, GLOW_BACKGROUND, backgroundGlow);
-			put(map, HUD_LOOK, hudTheme, hudAccent, hudBackground, hudSeeThrough, hudGlowOn, hudGlowSoft, hudDepth);
+			put(map, HUD_LOOK, hudTheme, hudPlainBacking, hudAccent, hudSeeThrough, hudGlowOn, hudGlowSoft, hudDepth);
 			put(map, HUD_SIZE, hudSize, hudWidthMode, hudWidth, hudSpacingRow);
 			put(map, HUD_SHOWS, hudTitle, hudStatus);
 			put(map, HUD_MENUS, hudInMenus, hudMenuDim);
@@ -602,7 +642,7 @@ public class MenuFeature extends Feature {
 			put(map, SOUND, sounds, soundVolume);
 			put(map, ABOUT, settingOf("about_version"), settingOf("changelog"), settingOf("addons"), settingOf("credits"));
 			put(map, UPDATES, settingOf("check_now"), settingOf("last_check"), settingOf("restore_previous"));
-			put(map, HELP, settingOf("debug_switch"), settingOf("run_setup"), settingOf("reset_all"), settingOf("disable_all"));
+			put(map, HELP, settingOf("debug_switch"), settingOf("run_setup"), settingOf("reset_numbers"), settingOf("reset_all"), settingOf("disable_all"));
 			places = map;
 		}
 		return places;
@@ -925,8 +965,58 @@ public class MenuFeature extends Feature {
 		return hudAccent;
 	}
 
-	public boolean hudBackground() {
-		return hudBackground.get();
+	/** @return the style of all HUD panels that follow it: Plain with the theme Plain, else glass */
+	public PanelStyle hudPanelStyle() {
+		return plainTheme() ? PanelStyle.PLAIN : PanelStyle.GLASS;
+	}
+
+	/** @return whether the HUD theme is Plain */
+	private boolean plainTheme() {
+		return hudTheme.get() == HudTheme.PLAIN;
+	}
+
+	/**
+	 * @param plain whether the panel is drawn Plain
+	 * @return the theme a panel following the HUD theme is drawn in: the HUD's; a single panel set to Glass while the theme is Plain takes the
+	 *     glass theme set before Plain, and a Plain one the menu's, whose colors its bars, rings and accents take
+	 */
+	public MacTheme hudThemeFor(boolean plain) {
+		if (!plain && plainTheme()) {
+			return themeOf(hudGlassTheme.get() == HudTheme.PLAIN ? HudTheme.MENU : hudGlassTheme.get());
+		}
+		return hudTheme();
+	}
+
+	/** @return how dark the veil behind Plain text gets */
+	public PanelStyle.Backing hudPlainBacking() {
+		return hudPlainBacking.get();
+	}
+
+	/** @return whether any HUD element is Plain, by the theme Plain or by its own Style: only then the veil's setting matters */
+	private boolean anyPlain() {
+		return plainTheme() || anyOwnPlain();
+	}
+
+	/**
+	 * @return whether a HUD element that is on has its own Style set to Plain, whatever the theme. Asked from the current values each time, never
+	 *     cached; the info bar counts as well, and an element that is off does not, as nothing of it is drawn.
+	 */
+	private static boolean anyOwnPlain() {
+		for (Feature feature : FeatureManager.features()) {
+			if (ownPlain(feature)) {
+				return true;
+			}
+			for (Feature part : feature.children()) {
+				if (ownPlain(part)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	private static boolean ownPlain(Feature feature) {
+		return feature instanceof EditableHud element && element.ownPlain() && feature.isEnabled();
 	}
 
 	public float hudSeeThrough() {
@@ -981,7 +1071,12 @@ public class MenuFeature extends Feature {
 	}
 
 	public MacTheme hudTheme() {
-		MacTheme own = hudTheme.get().theme;
+		return themeOf(hudTheme.get());
+	}
+
+	/** @return the theme a HUD theme stands for: its own, or for "Like the menu" and for Plain the menu's */
+	private MacTheme themeOf(HudTheme chosen) {
+		MacTheme own = chosen.theme;
 		if (own != null) {
 			return own;
 		}
@@ -1159,162 +1254,11 @@ public class MenuFeature extends Feature {
 
 	// ----------------------------------------------------------------------------------------------------------- page
 
-	// the small window on a theme card: an accent bar and two lines of text
-	private static final int THEME_PICTURE_INSET = 8;
-	private static final int THEME_BAR_HEIGHT = 5;
-	private static final int THEME_LINE_HEIGHT = 4;
-	private static final int THEME_LINE_GAP = 4;
-
-	/** The card of each theme: a small window in its look, and nothing to report as a state. */
-	private static final Map<MacTheme, EnumSetting.OptionCard> THEME_CARDS = Map.of(
-		MacTheme.GLASS, new EnumSetting.OptionCard("drop", SystemColors.TEAL_RGB, "Translucent glass over the game, with blur and shine.", null,
-			themePicture(0xFF5A64A8, 0xFF2B3058, 0x40FFFFFF, 0x59FFFFFF)),
-		MacTheme.DARK, new EnumSetting.OptionCard("moon", 0x636366, "Solid dark windows and panels.", null,
-			themePicture(0xFF242428, 0xFF1C1C1F, 0x1FFFFFFF, 0x38FFFFFF)),
-		MacTheme.LIGHT, new EnumSetting.OptionCard("sun", SystemColors.ORANGE_RGB, "Solid light windows and panels.", null,
-			themePicture(0xFFF7F7FA, 0xFFEDEDF2, 0x24000000, 0x2E000000)),
-		MacTheme.COLORED, new EnumSetting.OptionCard("drop", SystemColors.PINK_RGB, "Your colors flow slowly behind the glass.", null,
-			coloredPicture()));
-
-	/** @return a picture of a theme: a small window in its colors with an accent bar and two lines of text, as in the mockups */
-	private static EnumSetting.OptionPicture themePicture(int top, int bottom, int border, int lines) {
-		return (ui, x, y, width, height) -> {
-			ui.roundedGradient(x, y, width, height, Radius.SM, top, bottom);
-			ui.ring(x, y, width, height, Radius.SM, 1, border);
-			int left = x + THEME_PICTURE_INSET;
-			int inner = width - 2 * THEME_PICTURE_INSET;
-			int barY = y + THEME_PICTURE_INSET;
-			int lineY = barY + THEME_BAR_HEIGHT + THEME_LINE_GAP;
-			ui.rounded(left, barY, Math.round(inner * 0.4f), THEME_BAR_HEIGHT, Radius.pill(THEME_BAR_HEIGHT), ui.accent);
-			ui.rounded(left, lineY, Math.round(inner * 0.8f), THEME_LINE_HEIGHT, Radius.pill(THEME_LINE_HEIGHT), lines);
-			// a short picture, as in one row of four, has room for one line
-			int secondY = lineY + THEME_LINE_HEIGHT + THEME_LINE_GAP;
-			if (secondY + THEME_LINE_HEIGHT + THEME_PICTURE_INSET <= y + height) {
-				ui.rounded(left, secondY, Math.round(inner * 0.6f), THEME_LINE_HEIGHT, Radius.pill(THEME_LINE_HEIGHT), lines);
-			}
-		};
-	}
-
-	/** @return the picture of the Colored theme: the small window over the colors there are now */
-	private static EnumSetting.OptionPicture coloredPicture() {
-		EnumSetting.OptionPicture window = themePicture(0, 0, 0x40FFFFFF, 0x59FFFFFF);
-		return (ui, x, y, width, height) -> {
-			int[] colors = ModFeatures.MENU.coloredColors();
-			ui.roundedGradient(x, y, width, height, Radius.SM, 0xFF000000 | colors[0], 0xFF000000 | colors[colors.length - 1]);
-			window.draw(ui, x, y, width, height);
-		};
-	}
-
-	private static EnumSetting.OptionCard themeCard(MacTheme theme) {
-		return THEME_CARDS.get(theme);
-	}
-
 	private final PagePreview preview = new MenuPreview();
 
 	@Override
 	public PagePreview preview() {
 		return preview;
-	}
-
-	/** A card of the menu and the HUD over the world that is behind the window now, drawn as the theme, the accent, the glass and the glow currently make them look. */
-	private static final class MenuPreview implements PagePreview {
-		private static final String NOTE = "The menu and the HUD over your world, live while you change things.";
-		/** Room beside and above the card and the HUD, in menu pixels. */
-		private static final int SIDE = 12;
-		private static final int PAD = 10;
-		private static final int TILE = 16;
-		/** The three rows of the card (a setting, a slider, a button) are this far apart, middle to middle, with the padding above and below. */
-		private static final int ROW = 24;
-		private static final int BUTTON_HEIGHT = 22;
-		private static final int CARD_HEIGHT = 2 * PAD + 3 * ROW;
-		private static final int BAR_HEIGHT = 20;
-		private static final int HOTBAR_HEIGHT = 26;
-		private static final int HOTBAR_SLOTS = 9;
-		private static final int HOTBAR_INSET = 3;
-		private static final int HOTBAR_GAP = 2;
-		private static final int CHOSEN_SLOT = 2;
-		private static final int HUD_GAP = 6;
-		private static final int BAR_TILE = 10;
-		private static final int BAR_PAD = 8;
-		private static final String BAR_TEXT = "Your song · 14:32";
-		/** How far the sample slider is filled. */
-		private static final float SLIDER = 0.55f;
-
-		@Override
-		public String note() {
-			return NOTE;
-		}
-
-		@Override
-		public boolean shownOn(String tab) {
-			return !NO_PREVIEW.contains(tab);
-		}
-
-		@Override
-		public boolean tall() {
-			return true;
-		}
-
-		@Override
-		public void draw(Ui ui, int x, int y, int width, int height) {
-			if (!Glass.world(ui, x, y, width, height, Radius.LG)) {
-				// without the shader nothing can look through the window: a painted scene stands in for the world
-				FeaturePreview.backdrop(ui, x, y, width, height, Radius.LG);
-			}
-			int inner = width - 2 * SIDE;
-			drawCard(ui, x + SIDE, y + SIDE, inner);
-			drawHud(ui, x + SIDE, y + height - SIDE - HOTBAR_HEIGHT - HUD_GAP - BAR_HEIGHT, inner);
-		}
-
-		/** The HUD as the game draws it, in its own theme: an info bar and a hotbar. */
-		private static void drawHud(Ui ui, int left, int top, int width) {
-			HudStyle.setPanelTheme(ModFeatures.MENU.hudTheme());
-			try {
-				HudStyle.panel(ui, left, top, width, BAR_HEIGHT, Radius.box(BAR_HEIGHT), HudStyle.opacity(), UiGlow.Target.HUD, 1f);
-				int middle = top + BAR_HEIGHT / 2;
-				ui.rounded(left + BAR_PAD, middle - BAR_TILE / 2, BAR_TILE, BAR_TILE, Radius.XS, ui.accent);
-				ui.textMiddle(BAR_TEXT, left + BAR_PAD + BAR_TILE + BAR_PAD / 2, middle, HudStyle.text());
-				int barTop = top + BAR_HEIGHT + HUD_GAP;
-				HudStyle.panel(ui, left, barTop, width, HOTBAR_HEIGHT, Radius.MD, HudStyle.opacity(), UiGlow.Target.HUD, 1f);
-				int slotWidth = (width - 2 * HOTBAR_INSET - (HOTBAR_SLOTS - 1) * HOTBAR_GAP) / HOTBAR_SLOTS;
-				int slotHeight = HOTBAR_HEIGHT - 2 * HOTBAR_INSET;
-				for (int slot = 0; slot < HOTBAR_SLOTS; slot++) {
-					int slotX = left + HOTBAR_INSET + slot * (slotWidth + HOTBAR_GAP);
-					ui.rounded(slotX, barTop + HOTBAR_INSET, slotWidth, slotHeight, Radius.XS, HudStyle.slot());
-					if (slot == CHOSEN_SLOT) {
-						ui.ring(slotX, barTop + HOTBAR_INSET, slotWidth, slotHeight, Radius.XS, 1, ui.accent);
-					}
-				}
-			} finally {
-				HudStyle.setPanelTheme(null);
-			}
-		}
-
-		/** Draws a card of the menu, large across the preview: a setting with its switch, a slider and a button. */
-		private static void drawCard(Ui ui, int panelX, int panelY, int panelWidth) {
-			HudStyle.panel(ui, panelX, panelY, panelWidth, CARD_HEIGHT, Radius.XL, HudStyle.opacity(), UiGlow.Target.MENU, 1f);
-			Palette palette = HudStyle.palette();
-			int left = panelX + PAD;
-			int right = panelX + panelWidth - PAD;
-			// a setting with its switch
-			int settingY = panelY + PAD + ROW / 2;
-			ui.rounded(left, settingY - TILE / 2, TILE, TILE, Radius.XS, ui.accent);
-			ui.textMiddle("A setting", left + TILE + 7, settingY, palette.text());
-			SwitchControl.draw(ui, right - SwitchControl.TRACK_WIDTH, settingY - SwitchControl.TRACK_HEIGHT / 2, 1f, 0f, 0f);
-			// a slider
-			int sliderY = settingY + ROW;
-			ui.textMiddle("Size", left, sliderY, palette.textSecondary());
-			int trackX = left + 34;
-			int trackWidth = right - trackX;
-			ui.rounded(trackX, sliderY - 2, trackWidth, 4, Radius.pill(4), palette.trackOff());
-			int filled = Math.round(trackWidth * SLIDER);
-			ui.rounded(trackX, sliderY - 2, filled, 4, Radius.pill(4), ui.accent);
-			ui.roundedSmooth(trackX + filled - 6f, sliderY - 6f, 12f, 12f, 6f, palette.knob());
-			// a button in the accent color
-			int buttonY = sliderY + ROW - BUTTON_HEIGHT / 2;
-			ui.rounded(left, buttonY, right - left, BUTTON_HEIGHT, Radius.SM, ui.accent);
-			ui.textCentered("Button", (left + right) / 2, buttonY + BUTTON_HEIGHT / 2, 0xFFFFFFFF);
-		}
 	}
 
 	/** @return the version of each mod last seen in What is new, as saved */
@@ -1328,5 +1272,16 @@ public class MenuFeature extends Feature {
 			whatsNewSeen.set(seen);
 			dev.tim1337.lumio.config.FeatureManager.saveSoon();
 		}
+	}
+
+	/** @return whether the player hid the Home notice about the 26.3 start crash */
+	public boolean startNoticeHidden() {
+		return startNoticeHidden.get();
+	}
+
+	/** Hides the Home notice about the 26.3 start crash for good. */
+	public void hideStartNotice() {
+		startNoticeHidden.set(true);
+		dev.tim1337.lumio.config.FeatureManager.saveSoon();
 	}
 }

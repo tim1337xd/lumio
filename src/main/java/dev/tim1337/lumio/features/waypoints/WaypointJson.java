@@ -61,11 +61,8 @@ public final class WaypointJson {
 		json.addProperty("show", group.show().name().toLowerCase(Locale.ROOT));
 		json.addProperty("count", group.nextCount());
 		json.addProperty("label", group.label().name().toLowerCase(Locale.ROOT));
-		json.addProperty("label_background", group.labelBackground());
 		json.addProperty("restart_in_lobby", group.restartInNewLobby());
-		json.addProperty("label_size", group.labelSize());
 		json.addProperty("advance", group.advance().name().toLowerCase(Locale.ROOT));
-		json.addProperty("reach", group.reach());
 		JsonArray look = new JsonArray();
 		for (WaypointGroup.Look part : WaypointGroup.Look.values()) {
 			if (group.has(part)) {
@@ -145,11 +142,11 @@ public final class WaypointJson {
 		// before counts, Nearest showed three
 		group.nextCount(integer(json, "count", group.show() == WaypointGroup.Show.NEAREST ? WaypointGroup.MOST_SHOWN : WaypointGroup.DEFAULT_SHOWN, 1,
 			WaypointGroup.MOST_SHOWN));
-		group.labelBackground(bool(json, "label_background", false));
+		// before 2026-11-30 a group had its own label background (now one switch for all waypoints), label size and reach (now fixed); only a
+		// background that was on is remembered, so the general one comes on
+		group.oldLabelBackground(bool(json, "label_background", false));
 		group.restartInNewLobby(bool(json, "restart_in_lobby", false));
-		group.labelSize(number(json, "label_size") ? json.get("label_size").getAsFloat() : WaypointGroup.DEFAULT_LABEL_SIZE);
 		group.advance(choice(json, "advance", WaypointGroup.Advance.values(), WaypointGroup.Advance.REACHED));
-		group.reach(integer(json, "reach", RouteProgress.DEFAULT_REACH, RouteProgress.MIN_REACH, RouteProgress.MAX_REACH));
 		if (json.get("look") instanceof JsonArray look) {
 			int bits = 0;
 			boolean name = false;

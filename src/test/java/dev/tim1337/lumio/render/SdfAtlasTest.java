@@ -25,7 +25,7 @@ class SdfAtlasTest {
 		try (InputStream in = SdfAtlasTest.class.getResourceAsStream("/assets/lumio/font/inter_bold.ttf")) {
 			font = Font.createFont(Font.TRUETYPE_FONT, in);
 		}
-		atlas = SdfAtlas.build(font, SdfAtlas.LATIN, SdfText.EM, SdfText.RANGE, SdfText.SIZE);
+		atlas = SdfAtlas.build(font, SdfAtlas.LATIN, SdfText.EM, SdfText.RANGE, SdfText.GLOW_RANGE, SdfText.SIZE);
 	}
 
 	@Test

@@ -8,6 +8,8 @@ import dev.tim1337.lumio.api.experimental.util.CameraTurn;
 import dev.tim1337.lumio.ModFeatures;
 import dev.tim1337.lumio.features.visual.hud.InfoBarFeature;
 import dev.tim1337.lumio.util.InputTrace;
+import dev.tim1337.lumio.util.TakenClicks;
+import dev.tim1337.lumio.api.experimental.util.ScreenInput;
 
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -62,13 +64,26 @@ public abstract class MouseHandlerMixin {
 		}
 	}
 
-	/** A mouse button as a key of a command keybind (Mouse 4, or Tab + Mouse 4): the keybind takes the press. Only presses of buttons other than attack and use. */
+	/**
+	 * A mouse button as a key of a command keybind (Mouse 4, or Tab + Mouse 4): the keybind takes the press, and its release with it, which would otherwise
+	 * reach an open menu without its press (on the middle button with an item on the cursor, a click on the slot under it). Only presses of buttons other
+	 * than attack and use.
+	 */
 	@Inject(method = "onButton", at = @At("HEAD"), cancellable = true)
 	private void lumio$buttonKeybinds(long window, MouseButtonInfo button, int action, CallbackInfo ci) {
-		if (action != InputConstants.PRESS || button.button() == InputConstants.MOUSE_BUTTON_LEFT || button.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
+		int which = ScreenInput.button(button.button());
+		if (action != InputConstants.PRESS) {
+			if (TakenClicks.releaseHeldBack(which)) {
+				ci.cancel();
+			}
+			return;
+		}
+		TakenClicks.pressed(which);
+		if (button.button() == InputConstants.MOUSE_BUTTON_LEFT || button.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
 			return;
 		}
 		if (ModFeatures.COMMAND_KEYBINDS != null && ModFeatures.COMMAND_KEYBINDS.onOther(InputConstants.Type.MOUSE.getOrCreate(button.button()).getName())) {
+			TakenClicks.heldBack(which);
 			ci.cancel();
 		}
 	}

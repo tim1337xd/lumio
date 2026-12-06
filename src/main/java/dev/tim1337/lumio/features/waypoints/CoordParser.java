@@ -18,6 +18,11 @@ public final class CoordParser {
 	/** Three numbers in a row, apart by spaces or commas: "87 118 -132", "87, 118, -132". */
 	private static final Pattern PLAIN = Pattern.compile(
 		"(?<![\\w.:-])(-?\\d{1,8}(?:\\.\\d+)?)(?:\\s*,\\s*|\\s+)(-?\\d{1,4}(?:\\.\\d+)?)(?:\\s*,\\s*|\\s+)(-?\\d{1,8}(?:\\.\\d+)?)(?![\\w.%])");
+	/** The mark before a shared place's name, the brackets around it that are no part of it, and the longest name taken from after it. */
+	private static final char BAR = '|';
+	private static final Pattern NOT_IN_NAME = Pattern.compile("[()\\[\\]{}<>|\"]");
+	private static final Pattern SPACES = Pattern.compile("\\s+");
+	private static final int MAX_NAME_AFTER = 24;
 	/** Heights of blocks in the worlds of the game; numbers outside are not coordinates. */
 	static final int LOWEST_Y = ChatCoords.LOWEST_Y;
 	static final int HIGHEST_Y = ChatCoords.HIGHEST_Y;
@@ -38,10 +43,33 @@ public final class CoordParser {
 		return labelled != null ? labelled : find(PLAIN.matcher(text), text);
 	}
 
-	/** @return the position a player shared in a chat message, as the API's chat reader finds it ({@link ChatCoords#inChat}), or null */
+	/**
+	 * @return the position a player shared in a chat message, as the API's chat reader finds it ({@link ChatCoords#inChat}), or null. Its name is
+	 *         the text after a "|" behind the coordinates ("x: 1, y: 2, z: 3 | King Minos", the share line of SkyHanni, SBO and Lumio), else the
+	 *         words before them
+	 */
 	public static Found inChat(String message) {
 		ChatCoords.Found found = ChatCoords.inChat(message);
-		return found == null ? null : new Found(found.x(), found.y(), found.z(), found.name());
+		if (found == null) {
+			return null;
+		}
+		String after = nameAfterBar(message, found);
+		return new Found(found.x(), found.y(), found.z(), after.isEmpty() ? found.name() : after);
+	}
+
+	/** @return the name after the first "|" when the coordinates stand before it ("(Vanguard Corpse)" gives "Vanguard Corpse"), or "" */
+	static String nameAfterBar(String message, ChatCoords.Found found) {
+		int bar = message.indexOf(BAR);
+		if (bar < 0) {
+			return "";
+		}
+		ChatCoords.Found before = ChatCoords.inChat(message.substring(0, bar));
+		if (before == null || before.x() != found.x() || before.y() != found.y() || before.z() != found.z()) {
+			return "";
+		}
+		String name = NOT_IN_NAME.matcher(message.substring(bar + 1)).replaceAll(" ").strip();
+		name = SPACES.matcher(name).replaceAll(" ");
+		return name.length() > MAX_NAME_AFTER ? name.substring(0, MAX_NAME_AFTER).strip() : name;
 	}
 
 	/** @return every position in a text, one per line, in order; lines without one are skipped */

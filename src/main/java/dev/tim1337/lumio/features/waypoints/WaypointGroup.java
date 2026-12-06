@@ -78,9 +78,12 @@ public final class WaypointGroup {
 		}
 	}
 
-	/** The parts of the look, each on or off. */
+	/**
+	 * The parts of the look, each on or off. "Through walls" was one until 2026-12-01: every waypoint shows through walls now, and the part an older
+	 * file names is not read again.
+	 */
 	public enum Look {
-		BLOCK("Block"), BEAM("Beam"), LINE("Line to next"), THROUGH_WALLS("Through walls");
+		BLOCK("Block"), BEAM("Beam"), LINE("Line to next");
 
 		private final String label;
 
@@ -116,10 +119,6 @@ public final class WaypointGroup {
 	/** How many points Next and Nearest show, at most and at first. */
 	public static final int MOST_SHOWN = 3;
 	public static final int DEFAULT_SHOWN = 2;
-	/** The label's size, as a factor, its bounds and its start. */
-	public static final float LEAST_LABEL_SIZE = 0.6f;
-	public static final float MOST_LABEL_SIZE = 1.6f;
-	public static final float DEFAULT_LABEL_SIZE = 1f;
 
 	private final String id;
 	private String name;
@@ -131,13 +130,11 @@ public final class WaypointGroup {
 	/** How many points Next and Nearest show. */
 	private int nextCount = DEFAULT_SHOWN;
 	private Label label = Label.NAME;
-	private boolean labelBackground;
 	/** Whether the route starts at its first point again when the player joins a new lobby. */
 	private boolean restartInNewLobby;
-	private float labelSize = DEFAULT_LABEL_SIZE;
 	private Advance advance = Advance.REACHED;
-	/** How near a point counts as reached, in blocks across. */
-	private int reach = RouteProgress.DEFAULT_REACH;
+	/** Read from a file of before 2026-11-30 with its own label background on, which is now one switch for all waypoints; not kept. */
+	private boolean oldLabelBackground;
 	/** Where the route is, while the game runs. */
 	private final RouteProgress progress = new RouteProgress();
 	private int look = DEFAULT_LOOK;
@@ -240,22 +237,6 @@ public final class WaypointGroup {
 		progress.reset();
 	}
 
-	public boolean labelBackground() {
-		return labelBackground;
-	}
-
-	public void labelBackground(boolean on) {
-		labelBackground = on;
-	}
-
-	public float labelSize() {
-		return labelSize;
-	}
-
-	public void labelSize(float size) {
-		labelSize = Float.isFinite(size) ? Math.clamp(size, LEAST_LABEL_SIZE, MOST_LABEL_SIZE) : DEFAULT_LABEL_SIZE;
-	}
-
 	public Advance advance() {
 		return advance;
 	}
@@ -264,12 +245,12 @@ public final class WaypointGroup {
 		this.advance = advance;
 	}
 
-	public int reach() {
-		return reach;
+	boolean oldLabelBackground() {
+		return oldLabelBackground;
 	}
 
-	public void reach(int blocks) {
-		reach = Math.clamp(blocks, RouteProgress.MIN_REACH, RouteProgress.MAX_REACH);
+	void oldLabelBackground(boolean on) {
+		oldLabelBackground = on;
 	}
 
 	RouteProgress progress() {

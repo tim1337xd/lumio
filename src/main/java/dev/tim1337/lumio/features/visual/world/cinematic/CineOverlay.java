@@ -11,7 +11,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.Mth;
 
 /**
- * What the film draws over the picture: the letterbox bars that slide in and out with it, the fade in from black at its start, a light vignette,
+ * What the film draws over the picture: the letterbox bars that slide in and out with it, the fade in from black at its start,
  * the song card with the artwork when a song starts ("NOW PLAYING", the title and the artist, lower left; with the song info always on it stays
  * as a calm smaller card), the fade out as the song ends, and the film's keys for a few seconds after the start.
  */
@@ -41,10 +41,6 @@ final class CineOverlay {
 	private static final float SMALL_ABOVE_BARS = 0.6f;
 	private static final float PROGRESS_ROOM = 4f;
 	private static final float PROGRESS_LEAST = 60f;
-	private static final float VIGNETTE_ALPHA = 0.42f;
-	private static final float VIGNETTE_HEIGHT = 0.24f;
-	private static final float VIGNETTE_WIDTH = 0.16f;
-	private static final int VIGNETTE = 0xFF080412;
 	/** As the song ends the picture fades out this far on its shot. */
 	private static final float END_FADE = 0.85f;
 	private static final float END_RATE = 3f;
@@ -110,15 +106,6 @@ final class CineOverlay {
 		cardAge += dt;
 		hintAge += dt;
 		Ui ui = new Ui(graphics, client.font, HudStyle.palette(), ModFeatures.MUSIC.accentColor(), 0f, false);
-		if (feature.vignette()) {
-			int edge = Ui.withOpacity(VIGNETTE, VIGNETTE_ALPHA);
-			int band = Math.round(height * VIGNETTE_HEIGHT);
-			int side = Math.round(width * VIGNETTE_WIDTH);
-			ui.verticalGradient(0, 0, width, band, edge, 0);
-			ui.verticalGradient(0, height - band, width, band, 0, edge);
-			ui.horizontalGradient(0, 0, side, height, edge, 0);
-			ui.horizontalGradient(width - side, 0, side, height, 0, edge);
-		}
 		// the song's last seconds fade out on the shot, before the next song
 		float endTarget = camera.director.songEnding ? END_FADE * camera.director.endProgress : 0f;
 		endShade += (endTarget - endShade) * Math.min(1f, dt * END_RATE);

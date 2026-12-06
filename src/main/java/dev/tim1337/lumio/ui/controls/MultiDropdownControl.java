@@ -105,18 +105,7 @@ public final class MultiDropdownControl extends Control {
 		place.place(ui, y, height, listHeight());
 		int listY = place.top;
 		int listH = place.height;
-		boolean down = listY > y;
-		float grown = unfold.follow(ui, 1f);
-		var pose = ui.graphics.pose();
-		pose.pushMatrix();
-		// the list grows from the button edge it is attached to, at its right end: down from below, or up from above
-		float originY = down ? listY : listY + listH;
-		pose.translate(listX + listWidth, originY);
-		pose.scale(0.9f + 0.1f * grown, 0.5f + 0.5f * grown);
-		pose.translate(-(listX + listWidth), -originY);
-		ui.shadow(listX, listY, listWidth, listH, Radius.MD, 8, 0.45f * Math.min(1f, grown));
-		ui.rounded(listX, listY, listWidth, listH, Radius.MD, ui.palette.popup());
-		ui.ring(listX, listY, listWidth, listH, Radius.MD, 1, ui.palette.popupBorder());
+		place.pushSurface(ui, PopupPlace.Surface.LIST, y, listX, listWidth, unfold.follow(ui, 1f));
 		List<BooleanSetting> options = options();
 		// lists taller than the available room scroll; clip to the list
 		ui.graphics.enableScissor(listX, listY + 2, listX + listWidth, listY + listH - 2);
@@ -141,7 +130,7 @@ public final class MultiDropdownControl extends Control {
 			int barY = listY + 4 + Math.round((listH - 8 - barH) * (place.scroll / Math.max(1f, place.full - listH)));
 			ui.rounded(listX + listWidth - 5, barY, 2, barH, Radius.pill(2), Ui.withOpacity(ui.palette.text(), 0.35f));
 		}
-		pose.popMatrix();
+		ui.graphics.pose().popMatrix();
 	}
 
 	/** Current list placement: below or above the button, and its scroll offset. */

@@ -1,6 +1,8 @@
 package dev.tim1337.lumio.features.visual.hud;
 
+import dev.tim1337.lumio.api.experimental.util.FeatureGuard;
 import dev.tim1337.lumio.ModFeatures;
+import dev.tim1337.lumio.api.experimental.draw.BoldText;
 import dev.tim1337.lumio.api.experimental.draw.Radius;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
 import dev.tim1337.lumio.api.experimental.motion.Spring;
@@ -153,7 +155,8 @@ public class HotbarFeature extends HudPanelFeature {
 	private static final float NAME_FADE = 0.25f;
 	/** Upgrade stars of a SkyBlock item and the circled master star numbers that follow its name. */
 	private static final Pattern STARS = Pattern.compile("[\\u272A\\u272F\\u2605\\u2606\\u278A-\\u2793]+");
-	private static final Pattern CLICK = Pattern.compile("\\s*\\((?:Click|Right Click|Left Click)\\)\\s*$", Pattern.CASE_INSENSITIVE);
+	/** A click hint after an item's name; its spaces start where a run of them starts, so a long run in a name is tried once. */
+	private static final Pattern CLICK = Pattern.compile("(?<!\\s)\\s*\\((?:Click|Right Click|Left Click)\\)\\s*$", Pattern.CASE_INSENSITIVE);
 	private static final Pattern SPACES = Pattern.compile("\\s{2,}");
 
 	/** Cached count texts, drawn every frame. */
@@ -241,9 +244,12 @@ public class HotbarFeature extends HudPanelFeature {
 		return look.get();
 	}
 
+	/** The name stands in for the game's, which is back when it fails; the hotbar stays. */
+	public final FeatureGuard nameGuard = FeatureGuard.of("hotbar item name").wholly();
+
 	/** @return whether the vanilla held item name is hidden because it is shown here */
 	public boolean hidesVanillaName() {
-		return isEnabled() && itemName.get();
+		return isEnabled() && itemName.get() && !nameGuard.off();
 	}
 
 	private boolean slim() {
@@ -421,7 +427,7 @@ public class HotbarFeature extends HudPanelFeature {
 			float textX = x + slot - 1.5f - textWidth;
 			float textY = top + slot - 7f;
 			if (countAlpha > 0f) {
-				ui.textAtScaledBold(text, textX + 0.5f, textY + 0.5f, COUNT_SCALE, Ui.withOpacity(NAME_SHADOW, countAlpha));
+				BoldText.shadow(ui, text, textX + 0.5f, textY + 0.5f, COUNT_SCALE, Ui.withOpacity(NAME_SHADOW, countAlpha), Ui.withOpacity(0xFFFFFFFF, countAlpha));
 				ui.textAtScaledBold(text, textX, textY, COUNT_SCALE, Ui.withOpacity(0xFFFFFFFF, countAlpha));
 			}
 			part("Item counts", itemCounts, textX - 1f, textY - 1f, textWidth + 2f, 8f);
@@ -553,7 +559,7 @@ public class HotbarFeature extends HudPanelFeature {
 		float middle = height / 2f;
 		ui.softLight(width / 2f, middle, width / 2f + 8f, height * 0.8f, Ui.withOpacity(NAME_BACKDROP, alpha));
 		float y = middle - 4.5f * NAME_SCALE;
-		ui.textAtScaledBold(name, 0.6f, y + 0.8f, NAME_SCALE, Ui.withOpacity(NAME_SHADOW, alpha));
+		BoldText.shadow(ui, name, 0.6f, y + 0.8f, NAME_SCALE, Ui.withOpacity(NAME_SHADOW, alpha), Ui.withOpacity(0xFF000000 | HudStyle.readable(tint), alpha));
 		ui.textAtScaledBold(name, 0f, y, NAME_SCALE, Ui.withOpacity(0xFF000000 | HudStyle.readable(tint), alpha));
 	}
 
@@ -646,9 +652,14 @@ public class HotbarFeature extends HudPanelFeature {
 		}
 
 		@Override
-		public void hudReset() {
+		public void hudResetPosition() {
 			nameDx.reset();
 			nameDy.reset();
+		}
+
+		@Override
+		public void hudReset() {
+			hudResetPosition();
 			nameScale.reset();
 		}
 

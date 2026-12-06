@@ -8,7 +8,6 @@ import dev.tim1337.lumio.config.setting.DerivedEnumSetting;
 import dev.tim1337.lumio.config.setting.EnumSetting;
 import dev.tim1337.lumio.config.setting.KeySetting;
 import dev.tim1337.lumio.config.setting.MultiSelectSetting;
-import dev.tim1337.lumio.config.setting.NoteSetting;
 import dev.tim1337.lumio.features.music.LyricCutFade;
 import dev.tim1337.lumio.features.music.MusicService;
 import dev.tim1337.lumio.ui.MacScreen;
@@ -174,16 +173,11 @@ public class CinematicCameraFeature extends Feature {
 	private final BooleanSetting titleCard = add(new BooleanSetting("title_card", Component.literal("Song card"), true), "Look");
 	private final EnumSetting<SongInfo> songInfo = add(new EnumSetting<>("song_info", Component.literal("Song info"), SongInfo.AT_START, SongInfo::displayName,
 		EnumSetting.Style.SEGMENTED), "Look");
-	private final BooleanSetting vignette = add(new BooleanSetting("vignette", Component.literal("Vignette"), true), "Look");
 	private final BooleanSetting worldLyrics = add(new BooleanSetting("world_lyrics", Component.literal("World lyrics"), true), "Look",
 		"Styled on the Music page");
 	private final BooleanSetting hideHud = add(new BooleanSetting("hide_hud", Component.literal("Hide the HUD"), true), "Look");
 	private final BooleanSetting handheld = add(new BooleanSetting("handheld", Component.literal("Handheld camera"), false), "Look",
 		"A slight, natural sway");
-
-	{
-		add(new NoteSetting("server_note", "On servers: only while you stand still, close, with you in view."), "Look");
-	}
 
 	private final CineCamera camera = new CineCamera(this);
 	private final CineOverlay overlay = new CineOverlay(this, camera);
@@ -256,10 +250,6 @@ public class CinematicCameraFeature extends Feature {
 	/** @return whether the song card stays as a calm card after the song start */
 	boolean songInfoAlways() {
 		return songInfo.get() == SongInfo.ALWAYS;
-	}
-
-	boolean vignette() {
-		return vignette.get();
 	}
 
 	float letterboxRatio() {
@@ -628,7 +618,7 @@ public class CinematicCameraFeature extends Feature {
 
 	// ------------------------------------------------------------------------------------------------------ overlay and settings
 
-	/** Draws the letterbox, the vignette, the title card and the keys hint. Called instead of the HUD while it is hidden, otherwise after it. */
+	/** Draws the letterbox, the title card and the keys hint. Called instead of the HUD while it is hidden, otherwise after it. */
 	public void renderOverlay(GuiGraphicsExtractor graphics, DeltaTracker tracker) {
 		if (isEnabled()) {
 			overlay.render(graphics);

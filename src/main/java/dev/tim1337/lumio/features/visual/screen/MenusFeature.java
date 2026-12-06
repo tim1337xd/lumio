@@ -198,7 +198,6 @@ public class MenusFeature extends Feature {
 		EnumSetting.Style.SEGMENTED), "Main menu");
 
 	private final BooleanSetting songCard = add(new BooleanSetting("song_card", Component.literal("Song card"), true), "Main menu");
-	private final BooleanSetting songCover = add(new BooleanSetting("song_cover", Component.literal("Song cover"), true), "Main menu");
 	private final EnumSetting<SongPlace> songPlace = add(new EnumSetting<>("song_place", Component.literal("Song card position"), SongPlace.BOTTOM_RIGHT, SongPlace::displayName, EnumSetting.Style.DROPDOWN), "Main menu");
 	private final FloatSetting songWidth = add(new FloatSetting("song_width", Component.literal("Song card width"), 260f, 180f, 420f, 0), "Main menu");
 
@@ -272,7 +271,6 @@ public class MenusFeature extends Feature {
 		worldHour.visibleWhen(() -> false);
 		followTime.visibleWhen(() -> backgroundStyle.get() == BackgroundStyle.MINECRAFT);
 		worldQuality.visibleWhen(() -> backgroundStyle.get() == BackgroundStyle.MINECRAFT);
-		songCover.under(songCard);
 		songPlace.visibleWhen(() -> false);
 		songWidth.visibleWhen(() -> false);
 		lastServerName.visibleWhen(() -> false);
@@ -313,8 +311,9 @@ public class MenusFeature extends Feature {
 		return new int[]{rgb, warmer, cooler};
 	}
 
-	public boolean songCover() {
-		return songCover.get();
+	/** @return whether the main menu shows the music card while a song plays */
+	public boolean songCard() {
+		return songCard.get();
 	}
 
 	/** @return whether the main menu shows the song's lyrics */

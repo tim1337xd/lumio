@@ -17,6 +17,17 @@ import java.util.function.BooleanSupplier;
  * that edits it, so the settings screen never needs to know which settings exist.
  */
 public abstract class Setting<T> implements AddonSetting<T> {
+	/**
+	 * Counts the changes of every setting's value: by the player, the game, a loaded config or a reset. The settings screen looks at it each frame, so
+	 * rows that show or hide with other values follow a change made elsewhere at once (a HUD theme set outside the menu left its rows stale for up to
+	 * a second). Only compared for being different, so a lost count from another thread is harmless: the screen's check once per second still runs.
+	 */
+	private static int changes;
+
+	/** @return the count of value changes so far: while it is the same, no setting changed */
+	public static int changes() {
+		return changes;
+	}
 	private final String key;
 	private Component label;
 	private T defaultValue;
@@ -58,12 +69,31 @@ public abstract class Setting<T> implements AddonSetting<T> {
 		return labelText;
 	}
 
-	/** @return the explanation shown under the name, or null */
-	/** @return more words the menu's search finds the setting by, such as a key's combination ("Tab + R"); empty for none */
-	public String searchText() {
-		return "";
+	/** The description the row was added with, for the search; empty for none. */
+	private String addedDescription = "";
+
+	/** Remembers the row's usual description: the search finds the row by it also while the row shows another line, such as why it does nothing now. */
+	public void searchByDescription(String description) {
+		addedDescription = description;
 	}
 
+	/** @return more words the menu's search finds the setting by, such as a key's combination ("Tab + R"); empty for none */
+	public String searchText() {
+		return addedDescription;
+	}
+
+	/** More words the search finds the row by, never shown, such as the name it had before; empty for none. */
+	private String searchWords = "";
+
+	public void searchWords(String words) {
+		searchWords = words;
+	}
+
+	public String searchWords() {
+		return searchWords;
+	}
+
+	/** @return the explanation shown under the name, or null */
 	public String description() {
 		return liveDescription != null ? liveDescription.get() : description;
 	}
@@ -113,6 +143,7 @@ public abstract class Setting<T> implements AddonSetting<T> {
 
 	/** Tells the listener of a change made other than through {@link #set}. */
 	protected final void notifyChanged() {
+		changes++;
 		if (whenSet != null) {
 			whenSet.run();
 		}
@@ -121,6 +152,7 @@ public abstract class Setting<T> implements AddonSetting<T> {
 	/** Puts a value in without it counting as a change: no recent change, no listener. For values copied from elsewhere. */
 	public void setQuietly(T value) {
 		this.value = value;
+		changes++;
 	}
 
 	/** @return the value as a short text, for the list of recent changes on the home page; null when it has none (lists, keys) */
@@ -159,6 +191,7 @@ public abstract class Setting<T> implements AddonSetting<T> {
 
 	public void reset() {
 		this.value = defaultValue;
+		changes++;
 	}
 
 	/** @return whether the setting has its default value; settings that are not persisted (buttons, information) always count as default */
@@ -257,5 +290,6 @@ public abstract class Setting<T> implements AddonSetting<T> {
 	public void setDefault(T value) {
 		this.defaultValue = value;
 		this.value = value;
+		changes++;
 	}
 }

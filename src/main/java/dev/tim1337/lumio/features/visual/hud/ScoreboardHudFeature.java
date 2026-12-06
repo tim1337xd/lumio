@@ -153,6 +153,8 @@ public class ScoreboardHudFeature extends HudPanelFeature {
 		iconRgb(SystemColors.GREEN_RGB);
 		iconName("list");
 		summary("The scoreboard as a movable panel");
+		// the rows as drawn, for a debug tool's view of the scoreboard: what the server sent against what shows (2026-11-30)
+		dev.tim1337.lumio.api.experimental.debug.DebugHooks.view("lumio.scoreboard.rows", this::debugRows);
 		offerWidth(MIN_WIDTH + 60);
 		// where the game puts its sidebar: at the right edge, centered top to bottom
 		placeCenteredVertically();
@@ -228,7 +230,7 @@ public class ScoreboardHudFeature extends HudPanelFeature {
 
 	/** @return whether the game's own scoreboard is hidden because this panel shows instead, in either look */
 	public boolean hidesVanilla() {
-		return isEnabled();
+		return isEnabled() && !failed();
 	}
 
 	private boolean custom() {
@@ -260,7 +262,8 @@ public class ScoreboardHudFeature extends HudPanelFeature {
 		widthLimits(MIN_CONTENT_WIDTH, targetWidth);
 		float eased = widthEase.follow(targetWidth);
 		// a width the player set is exact, also while its edge is dragged; the automatic width eases to the content
-		width = customWidth() ? widthOr(targetWidth) : Math.round(animated ? eased : targetWidth);
+		// in the Plain style a width set is the most it may take (2026-11-29): without a body, room beyond the longest line is only a gap
+		width = customWidth() ? plain() ? Math.min(widthOr(targetWidth), targetWidth) : widthOr(targetWidth) : Math.round(animated ? eased : targetWidth);
 		height = Math.round(animated ? heightEase.follow(targetHeight) : targetHeight);
 		if (!animated) {
 			heightEase.follow(targetHeight);
@@ -376,14 +379,15 @@ public class ScoreboardHudFeature extends HudPanelFeature {
 			Component shownLine = split != null ? split.label() : icon != null ? icon.rest() : line;
 			HudText text = new HudText(shownLine, isAddress && custom ? ADDRESS_SIZE : 1f, false);
 			TabularText value = split == null ? null : new TabularText(split.value());
-			String shorter = split == null ? "" : ScoreboardLines.shortened(split.value().getString());
-			TabularText shortValue = split == null || shorter.equals(split.value().getString()) ? null : new TabularText(Component.literal(shorter).withStyle(valueStyle(split.value())));
+			// the value with its amounts in the short form, its colors kept: written only where the whole line does not fit (2026-11-29)
+			Component shorter = split == null ? null : ScoreboardLines.shortened(split.value());
+			TabularText shortValue = shorter == null ? null : new TabularText(shorter);
 			String label = split == null ? "" : plain(split.label());
 			if (split != null) {
 				gains.see(label, split.gain(), split.value().getString(), System.currentTimeMillis());
 			}
 			// the value once more as text that can end with …, for a width the player set that has no room for all of it
-			HudText cutValue = split == null ? null : new HudText(split.value(), 1f, false);
+			HudText cutValue = split == null ? null : new HudText(shorter != null ? shorter : split.value(), 1f, false);
 			built.add(new Row(line, text, value, shortValue, cutValue, label, icon, scoreText, blank, separator));
 			if (isAddress) {
 				addressRow = built.size() - 1;
@@ -392,14 +396,13 @@ public class ScoreboardHudFeature extends HudPanelFeature {
 		return built;
 	}
 
-	/** @return the style of a value's first colored part, for it written shorter */
-	private static net.minecraft.network.chat.Style valueStyle(Component value) {
-		net.minecraft.network.chat.Style[] found = {net.minecraft.network.chat.Style.EMPTY};
-		value.visit((style, part) -> {
-			found[0] = style;
-			return part.isEmpty() ? java.util.Optional.empty() : java.util.Optional.of(Boolean.TRUE);
-		}, net.minecraft.network.chat.Style.EMPTY);
-		return found[0];
+	/** @return each row as drawn: its text, and its value where it has one */
+	private List<String> debugRows() {
+		List<String> out = new ArrayList<>();
+		for (Row row : rows) {
+			out.add(plain(row.line()) + (row.value() == null ? "" : "  = " + row.value().source().getString()));
+		}
+		return out;
 	}
 
 	/** Which look the rows were laid out for. */
@@ -550,13 +553,13 @@ public class ScoreboardHudFeature extends HudPanelFeature {
 				// the label as it is drawn when it has the row to itself
 				row.text().layout(font, textRoom);
 				float labelWidth = Math.max(row.text().width(), row.text().naturalWidth(font));
-				// the value is never cut: where the width is set and it does not fit, it is written shorter first
-				TabularText written = customWidth() && row.shortValue() != null && ScoreGains.rowWidth(labelWidth, whole, SCORE_GAP) > room ? row.shortValue() : row.value();
+				// where the whole line does not fit (a width set, or the most the Auto width may take), its amounts are written shorter first; decided per line
+				boolean shorter = row.shortValue() != null && ScoreboardLines.writeShorter(labelWidth, whole, SCORE_GAP, room);
+				TabularText written = shorter ? row.shortValue() : row.value();
 				float shownWidth = written.width(font);
-				// the label is never cut for its value: the panel grows to both (automatic width); with a width set the value gives way, written
-				// shorter first and then ending with …
+				// the label is never cut for its value: the panel grows to both up to its most; where even the short form does not fit, the value ends with …
 				float valueRoom = textRoom - labelWidth - SCORE_GAP - WIDTH_SLACK;
-				if (customWidth() && shownWidth > valueRoom) {
+				if (shownWidth > valueRoom) {
 					row.cutValue().layout(font, Math.max(LEAST_VALUE_ROOM, valueRoom));
 					shownWidth = row.cutValue().width();
 					row.cutValue().draw(graphics, font, width - PAD - shownWidth, rowY, Ui.withOpacity(text, alpha), false);
@@ -566,7 +569,7 @@ public class ScoreboardHudFeature extends HudPanelFeature {
 				}
 				valueWidth = shownWidth + SCORE_GAP;
 				widest = Math.max(widest, ScoreGains.rowWidth(labelWidth, whole, SCORE_GAP));
-				drawGain(ui, row.label(), textX + labelWidth, ScoreGains.valueLeft(width - PAD, shownWidth), width - PAD, rowY, alpha);
+				drawGain(ui, row.label(), textX + labelWidth, ScoreGains.valueLeft(width - PAD, shownWidth), width - PAD, rowY, alpha, shorter);
 			}
 			boolean score = row.score() != null && (showScores.get() || editing);
 			if (score) {
@@ -599,11 +602,15 @@ public class ScoreboardHudFeature extends HudPanelFeature {
 	}
 
 	/** Draws what a value just gained as a small overlay, over the row and taking no room in it: in the gap left of the value, or above the value's right edge where the gap is too small; it slides in and fades. */
-	private void drawGain(Ui ui, String label, float labelEnd, float valueLeft, float right, float y, float alpha) {
+	/** @param shorter whether the line's value is written shorter: what it gained is then too */
+	private void drawGain(Ui ui, String label, float labelEnd, float valueLeft, float right, float y, float alpha, boolean shorter) {
 		long now = System.currentTimeMillis();
 		String gain = gains.text(label, now);
 		if (gain == null) {
 			return;
+		}
+		if (shorter) {
+			gain = ScoreboardLines.shortened(gain);
 		}
 		float gainWidth = ui.widthScaled(gain, GAIN_SIZE);
 		boolean beside = ScoreGains.place(labelEnd, valueLeft, gainWidth, GAIN_GAP) == ScoreGains.Place.BESIDE;

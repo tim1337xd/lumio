@@ -9,6 +9,7 @@ import com.google.gson.JsonPrimitive;
 
 import net.minecraft.network.chat.Component;
 
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /** A short text such as a token, typed into a field. The value is hidden while the field is not being edited. */
@@ -26,6 +27,17 @@ public class StringSetting extends Setting<String> implements TextInput {
 	public StringSetting cleaned(UnaryOperator<String> cleaner) {
 		this.cleaner = cleaner;
 		return this;
+	}
+
+	/** The grey text of the empty field, read when drawn. */
+	private Supplier<String> whenEmpty = () -> "Not set";
+
+	public void whenEmpty(Supplier<String> text) {
+		whenEmpty = text;
+	}
+
+	public String whenEmpty() {
+		return whenEmpty.get();
 	}
 
 	@Override

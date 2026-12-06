@@ -1,5 +1,6 @@
 package dev.tim1337.lumio.update;
 
+import java.net.URI;
 import java.util.List;
 
 /**
@@ -59,9 +60,16 @@ final class ReleasePicker {
 		return !prerelease || installed.stage() != LumioVersion.RELEASE;
 	}
 
-	/** @return whether a file is served from the mod's own repository (or the test server) */
+	/** @return whether a file is served from the mod's own repository (or the test server), at an address the updater may open as it stands */
 	private static boolean fromSource(GitHubRelease.Asset asset, UpdateSources.Source source, String testServer) {
-		return source.ownsDownload(asset.url()) || testServer != null && asset.url().startsWith(testServer + "/");
+		if (testServer != null && asset.url().startsWith(testServer + "/")) {
+			return true;
+		}
+		try {
+			return source.ownsDownload(asset.url()) && UpdateHttp.allowed(URI.create(asset.url()), true);
+		} catch (IllegalArgumentException e) {
+			return false;
+		}
 	}
 
 	/** @return the name the updater gives the jar in the mods folder: built here, never taken from an answer */

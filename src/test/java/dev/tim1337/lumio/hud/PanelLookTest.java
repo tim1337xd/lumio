@@ -129,7 +129,7 @@ class PanelLookTest {
 		assertFalse(flag("glow_soft"), "the strong glow it had");
 		assertEquals(1.3f, number("scale"), 0.001f);
 		assertEquals(0.25f, number("see_through"), 0.001f);
-		assertFalse(flag("background"));
+		assertEquals(dev.tim1337.lumio.ui.PanelStyle.Own.PLAIN, setting(panel, "panel_style").get(), "the background was off: Plain");
 		assertEquals(PanelTheme.DARK, setting(panel, "panel_theme").get());
 		assertEquals(0xFF0000, ((ColorSetting) setting(panel, "accent")).get());
 	}

@@ -68,7 +68,7 @@ class ShippedDefaultsTest {
 				Setting<?> setting = feature.settings().stream().filter(s -> s.key().equals(entry.getKey())).findFirst().orElse(null);
 				if (setting == null) {
 					wrong.add(id + " is no setting");
-				} else if (FeatureManager.isPrivate(feature.id(), setting.key())) {
+				} else if (SharedConfig.isPrivate(feature.id(), setting.key())) {
 					wrong.add(id + " is private");
 				} else if (ConfigPart.of(feature, setting.key(), setting) == ConfigPart.LAYOUT) {
 					wrong.add(id + " is a HUD position or size");
@@ -161,9 +161,21 @@ class ShippedDefaultsTest {
 		// a player of an earlier version: the settings file exists and has no line for the new setting
 		FeatureManager.applyFreshInstallSettings(FeatureManager.freshParts(true, addon -> true));
 		assertEquals(codeDefault, enabled.save(), "a setting new since keeps its default");
-		assertFalse(FeatureManager.freshParts(true, addon -> false).test("lumio-skyblock"), "an add-on added later to an existing install is no fresh install");
 		assertFalse(FeatureManager.freshParts(false, addon -> true).test("lumio-skyblock"), "an add-on with its own file keeps it");
 		assertTrue(FeatureManager.freshParts(false, addon -> false).test("lumio-skyblock"));
+	}
+
+	/** An add-on installed later (its settings not there yet, the main mod's are) gets its fresh-install settings; the main mod's stay as they are. */
+	@Test
+	void anAddonInstalledLaterStartsFreshWithoutTouchingTheMainSettings() {
+		Setting<?> enabled = visualFilter();
+		JsonElement codeDefault = enabled.save();
+		var parts = FeatureManager.freshParts(true, addon -> false);
+		assertTrue(parts.test("lumio-skyblock"), "an add-on without settings of its own is fresh");
+		assertFalse(parts.test(null), "the main mod with its settings file is not");
+		FeatureManager.applyFreshInstallSettings(parts);
+		assertEquals(codeDefault, enabled.save(), "the main mod's settings stay as they are");
+		assertFalse(FeatureManager.freshParts(true, addon -> true).test("lumio-skyblock"), "an add-on with settings of its own keeps them");
 	}
 
 	@Test

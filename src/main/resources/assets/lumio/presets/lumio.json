@@ -121,9 +121,6 @@
     "shader_speed" : 1,
     "show_breaking" : true
   },
-  "borderless" : {
-    "enabled" : true
-  },
   "boss_bars" : {
     "accent" : {
       "color" : "#0A84FF",
@@ -179,7 +176,6 @@
     "history" : 1500,
     "hover_actions" : true,
     "line_spacing" : "NORMAL",
-    "links" : true,
     "max_width" : 390,
     "offset_x" : 0,
     "offset_y" : 0,
@@ -196,7 +192,6 @@
     "own4_name" : "",
     "own4_text" : "",
     "panel_theme" : "HUD",
-    "search" : true,
     "seconds" : false,
     "stripe" : true,
     "stripe_guild" : "#30D158",
@@ -260,7 +255,6 @@
     "start_after" : "SECONDS_60",
     "stop_on_move" : true,
     "title_card" : true,
-    "vignette" : true,
     "world_lyrics" : true
   },
   "command_keybinds" : {
@@ -503,7 +497,6 @@
       "color" : "#0A84FF",
       "menu" : true
     },
-    "hud_background" : true,
     "hud_depth" : true,
     "hud_glow" : true,
     "hud_glow_soft" : true,
@@ -533,7 +526,6 @@
     "main_menu" : "LIVING_WORLD",
     "shader_background" : true,
     "song_card" : true,
-    "song_cover" : true,
     "song_place" : "BOTTOM_RIGHT",
     "song_width" : 260,
     "stars_color" : {
@@ -555,7 +547,6 @@
       "color" : "#9A4DFF",
       "menu" : true
     },
-    "adlib_brackets" : true,
     "adlibs" : true,
     "background" : true,
     "bar_lyrics" : true,
@@ -816,7 +807,6 @@
       "opacity" : 1
     },
     "enabled" : true,
-    "glow" : true,
     "intensity" : 0.7,
     "reach" : 3.5,
     "sprint_only" : false,

@@ -2,7 +2,6 @@ package dev.tim1337.lumio.features.waypoints;
 
 import dev.tim1337.lumio.api.experimental.draw.Radius;
 import dev.tim1337.lumio.api.experimental.draw.TextScale;
-import dev.tim1337.lumio.api.experimental.util.ScreenInput;
 import dev.tim1337.lumio.api.experimental.waypoint.WaypointColors;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
 import dev.tim1337.lumio.config.setting.ColorDotsSetting;
@@ -17,27 +16,36 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The Settings tab of the group shown on the Waypoints page, in three groups: Where (its areas), Route (which points show and how many, when
- * the next one comes, the progress with Restart at 1, the restart in a new lobby, the map) and Look (the marker, the label and its
- * background and size, the line to the next point, through walls, the color). A row that does not apply now (how many ahead without Next, a
- * label's background without a label) is left out. Every row has its control at the right; its name is never squeezed. The rows use the menu's
- * own controls on settings of their own, which take the group's values when another group is shown and give them back when they change.
+ * The Settings tab of the group shown on the Waypoints page: Where (its areas) across the top, then Route on the left and Look on the right
+ * (one under the other where the page is narrow). Route: which points show, with how many in the same row; when the next one comes and the
+ * restart in a new lobby (routes only); the map. Look: the marker, the label, the line to the next point (routes only), the color. Every waypoint
+ * shows through walls (2026-12-01), so there is no row for it.
+ * A row that does not apply is not there ({@link #routeRows}, {@link #lookRows}). What is the same for every waypoint (label size and background,
+ * strength) is on All waypoints. The rows use the menu's own controls on settings of their own, which take the group's values when another group
+ * is shown and give them back when they change.
  */
 final class GroupSettingsCard {
 	private static final int ROW = 24;
 	private static final int ROW_WITH_HINT = 30;
 	private static final int PAD = 10;
-	private static final int INDENT = 14;
 	private static final int SECTION_LABEL = 16;
 	private static final int SECTION_GAP = 8;
+	private static final int COLUMN_GAP = 10;
+	/** Below this width of a column, Route and Look go one under the other. */
+	private static final int MIN_COLUMN = 190;
+	/** The share of the two columns Look takes: Route needs more, for Show with its count beside it. */
+	private static final float LOOK_SHARE = 0.44f;
+	/** The room between the count's dropdown and the Show choice in their row. */
+	private static final int CONTROL_GAP = 4;
+	/** The room between a row's name and its control, and the count's width: enough for its digit and arrow, so the Show choice keeps its cells. */
+	private static final int NAME_GAP = 8;
+	private static final int COUNT_WIDTH = 36;
 	private static final int CHIP_HEIGHT = 15;
 	private static final int CHIP_PAD = 6;
 	private static final int CHIP_GAP = 4;
-	private static final int BUTTON_HEIGHT = 16;
+	private static final int NOTE_GAP = 4;
 	private static final String ADD_AREA = "+ Add";
-	private static final String RESTART = "Restart at 1";
-	private static final float[] LABEL_SIZES = {WaypointGroup.LEAST_LABEL_SIZE, 0.8f, WaypointGroup.DEFAULT_LABEL_SIZE, 1.3f, WaypointGroup.MOST_LABEL_SIZE};
-	private static final String[] LABEL_SIZE_NAMES = {"Smallest", "Small", "Normal", "Large", "Largest"};
+	private static final String NOTE = "Label size, background and strength are the same for every waypoint: All waypoints, at the top of the list.";
 
 	/** The colors of the dots, in the order of {@link WaypointColors}. */
 	enum Dot {
@@ -72,66 +80,83 @@ final class GroupSettingsCard {
 		}
 	}
 
-	/** What a row holds besides an ordinary control. */
-	private enum Kind {
-		CONTROL, AREAS, PROGRESS, REACH, LABEL_SIZE
-	}
+	/** The rows the tab can have, by what they set. */
+	enum RowId {
+		SHOW("Show"), ADVANCE("Go to next when"), LOBBY("Restart in a new lobby"), MAP("Map"), MARKER("Marker"), LABEL("Label"),
+		LINE("Line to the next point"), COLOR("Color");
 
-	/** A row as laid out: its name, its hint under the name or null, its control, how far it is indented, and its place. */
-	private static final class Row {
-		final String name;
-		final String hint;
-		final Control control;
-		final Kind kind;
-		final int indent;
-		int top;
-		int height;
+		private final String name;
 
-		Row(String name, String hint, Control control, Kind kind, int indent) {
+		RowId(String name) {
 			this.name = name;
-			this.hint = hint;
-			this.control = control;
-			this.kind = kind;
-			this.indent = indent;
+		}
+
+		String rowName() {
+			return name;
 		}
 	}
 
-	/** A group of rows under its label, drawn as one card. */
+	/** @return the Route rows for a Show value: when the next comes and the lobby restart only for a route (Next) */
+	static List<RowId> routeRows(WaypointGroup.Show show) {
+		return show == WaypointGroup.Show.NEXT ? List.of(RowId.SHOW, RowId.ADVANCE, RowId.LOBBY, RowId.MAP) : List.of(RowId.SHOW, RowId.MAP);
+	}
+
+	/** @return the Look rows for a Show value: the line to the next point only for a route (Next) */
+	static List<RowId> lookRows(WaypointGroup.Show show) {
+		return show == WaypointGroup.Show.NEXT ? List.of(RowId.MARKER, RowId.LABEL, RowId.LINE, RowId.COLOR)
+			: List.of(RowId.MARKER, RowId.LABEL, RowId.COLOR);
+	}
+
+	/** @return whether the Show row has the count beside it: Next and Nearest show some of the points, All shows all */
+	static boolean countShown(WaypointGroup.Show show) {
+		return show != WaypointGroup.Show.ALL;
+	}
+
+	/** A row as laid out: what it sets, its name, its hint under the name or null, its control (null for the areas), and its place. */
+	private static final class Row {
+		final RowId id;
+		final String name;
+		final String hint;
+		final Control control;
+		int left;
+		int width;
+		int top;
+		int height;
+
+		Row(RowId id, String name, String hint, Control control) {
+			this.id = id;
+			this.name = name;
+			this.hint = hint;
+			this.control = control;
+		}
+	}
+
+	/** A group of rows under its label, drawn as one card: left, top, width and height in its box. */
 	private record Section(String title, List<Row> rows, int[] box) {
 	}
 
 	private final WaypointsFeature feature;
-	private final WaypointMenu menu;
 	private final EnumSetting<WaypointGroup.Show> show = new EnumSetting<>("waypoint_show", Component.literal("Show"), WaypointGroup.Show.NEXT,
 		value -> Component.literal(value.label()), EnumSetting.Style.SEGMENTED);
-	private final EnumSetting<Count> count = new EnumSetting<>("waypoint_count", Component.literal("How many ahead"), Count.TWO,
-		value -> Component.literal(value.label()), EnumSetting.Style.SEGMENTED);
+	private final EnumSetting<Count> count = new EnumSetting<>("waypoint_count", Component.literal("How many"), Count.TWO,
+		value -> Component.literal(value.label()), EnumSetting.Style.DROPDOWN);
 	private final EnumSetting<WaypointGroup.Advance> advance = new EnumSetting<>("waypoint_advance", Component.literal("Go to next when"),
 		WaypointGroup.Advance.REACHED, value -> Component.literal(value.label()), EnumSetting.Style.SEGMENTED);
 	private final BooleanSetting lobby = new BooleanSetting("waypoint_restart_lobby", Component.literal("Restart in a new lobby"), false);
-	private final EnumSetting<WaypointGroup.MapMode> map = new EnumSetting<>("waypoint_map", Component.literal("Map of the route"), WaypointGroup.MapMode.OFF,
+	private final EnumSetting<WaypointGroup.MapMode> map = new EnumSetting<>("waypoint_map", Component.literal("Map"), WaypointGroup.MapMode.OFF,
 		value -> Component.literal(value.label()), EnumSetting.Style.SEGMENTED);
 	private final EnumSetting<Marker> marker = new EnumSetting<>("waypoint_marker", Component.literal("Marker"), Marker.BLOCK,
 		value -> Component.literal(value.label()), EnumSetting.Style.SEGMENTED);
 	private final EnumSetting<WaypointGroup.Label> label = new EnumSetting<>("waypoint_label", Component.literal("Label"), WaypointGroup.Label.NAME,
 		value -> Component.literal(value.label()), EnumSetting.Style.DROPDOWN);
-	private final BooleanSetting labelBackground = new BooleanSetting("waypoint_label_background", Component.literal("Label background"), false);
-	private final BooleanSetting line = new BooleanSetting("waypoint_line", Component.literal("Line to next point"), false);
-	private final BooleanSetting throughWalls = new BooleanSetting("waypoint_through_walls", Component.literal("Through walls"), false);
+	private final BooleanSetting line = new BooleanSetting("waypoint_line", Component.literal("Line to the next point"), false);
 	private final ColorDotsSetting<Dot> color = new ColorDotsSetting<>("waypoint_color", Component.literal("Color"), Dot.BLUE,
 		value -> Component.literal(value.name()), value -> 0xFF000000 | value.rgb(), null);
 	private final Control showControl;
 	private final Control countControl;
-	private final Control advanceControl;
-	private final Control lobbyControl;
-	private final Control mapControl;
-	private final Control markerControl;
-	private final Control labelControl;
-	private final Control backgroundControl;
-	private final Control lineControl;
-	private final Control wallsControl;
-	private final Control colorControl;
 	private final Control[] controls;
+	/** The control of each row, by its {@link RowId}. */
+	private final Control[] rowControls = new Control[RowId.values().length];
 	private final List<Section> sections = new ArrayList<>();
 	private WaypointGroup shown;
 	private int shownChanges = -1;
@@ -139,33 +164,33 @@ final class GroupSettingsCard {
 	private int y;
 	private int width;
 	private int height;
+	/** Where the note under Look starts, and its lines. */
+	private int noteX;
+	private int noteY;
+	private List<String> noteLines = List.of();
 	/** The area chips of the last layout, for clicks: left edges and widths, the last one is "+ Add"; and their row's top. */
 	private int[] chipX = new int[0];
 	private int[] chipWidth = new int[0];
 	private int chipCount;
 	private int chipsY;
-	/** The buttons of the last layout: Restart at 1, the reach and the label size, each left, top and width. */
-	private final int[] restart = new int[3];
-	private final int[] reach = new int[3];
-	private final int[] labelSize = new int[3];
+	private Row areasRow;
 
-	GroupSettingsCard(WaypointsFeature feature, WaypointMenu menu) {
+	GroupSettingsCard(WaypointsFeature feature) {
 		this.feature = feature;
-		this.menu = menu;
 		Runnable changed = this::giveBack;
 		showControl = show.createControl(changed);
 		countControl = count.createControl(changed);
-		advanceControl = advance.createControl(changed);
-		lobbyControl = lobby.createControl(changed);
-		mapControl = map.createControl(changed);
-		markerControl = marker.createControl(changed);
-		labelControl = label.createControl(changed);
-		backgroundControl = labelBackground.createControl(changed);
-		lineControl = line.createControl(changed);
-		wallsControl = throughWalls.createControl(changed);
-		colorControl = color.createControl(changed);
-		controls = new Control[] {showControl, countControl, advanceControl, lobbyControl, mapControl, markerControl, labelControl, backgroundControl, lineControl,
-			wallsControl, colorControl};
+		rowControls[RowId.SHOW.ordinal()] = showControl;
+		rowControls[RowId.ADVANCE.ordinal()] = advance.createControl(changed);
+		rowControls[RowId.LOBBY.ordinal()] = lobby.createControl(changed);
+		rowControls[RowId.MAP.ordinal()] = map.createControl(changed);
+		rowControls[RowId.MARKER.ordinal()] = marker.createControl(changed);
+		rowControls[RowId.LABEL.ordinal()] = label.createControl(changed);
+		rowControls[RowId.LINE.ordinal()] = line.createControl(changed);
+		rowControls[RowId.COLOR.ordinal()] = color.createControl(changed);
+		List<Control> all = new ArrayList<>(List.of(rowControls));
+		all.add(countControl);
+		controls = all.toArray(new Control[0]);
 	}
 
 	/** Takes the group's values into the controls, when another group is shown or the group changed elsewhere. */
@@ -179,9 +204,7 @@ final class GroupSettingsCard {
 		boolean beam = group.has(WaypointGroup.Look.BEAM);
 		marker.set(block && beam ? Marker.BOTH : beam ? Marker.BEAM : Marker.BLOCK);
 		label.set(group.label());
-		labelBackground.set(group.labelBackground());
 		line.set(group.has(WaypointGroup.Look.LINE));
-		throughWalls.set(group.has(WaypointGroup.Look.THROUGH_WALLS));
 		color.set(Dot.values()[WaypointColors.nearest(group.rgb())]);
 	}
 
@@ -203,9 +226,7 @@ final class GroupSettingsCard {
 			group.set(WaypointGroup.Look.BEAM, chosen != Marker.BLOCK);
 		}
 		group.label(label.get());
-		group.labelBackground(labelBackground.get());
 		group.set(WaypointGroup.Look.LINE, line.get());
-		group.set(WaypointGroup.Look.THROUGH_WALLS, throughWalls.get());
 		if (WaypointColors.nearest(group.rgb()) != color.get().ordinal()) {
 			group.rgb(color.get().rgb());
 		}
@@ -213,41 +234,21 @@ final class GroupSettingsCard {
 		shownChanges = feature.store().changes();
 	}
 
-	/** Builds the rows of the three groups for what applies now. */
+	/** Builds the sections for what applies now. */
 	private void build(WaypointGroup group) {
 		sections.clear();
-		boolean route = group.show() == WaypointGroup.Show.NEXT;
-		boolean labelled = group.label() != WaypointGroup.Label.OFF;
-		List<Row> where = new ArrayList<>();
-		where.add(new Row("Areas", "Only active in these places", null, Kind.AREAS, 0));
-		sections.add(new Section("WHERE", where, new int[4]));
-		List<Row> routeRows = new ArrayList<>();
-		routeRows.add(new Row("Show", null, showControl, Kind.CONTROL, 0));
-		if (route || group.show() == WaypointGroup.Show.NEAREST) {
-			routeRows.add(new Row(route ? "How many ahead" : "How many", null, countControl, Kind.CONTROL, INDENT));
+		areasRow = new Row(null, "Areas", "Only shown in these places", null);
+		sections.add(new Section("WHERE", List.of(areasRow), new int[4]));
+		sections.add(new Section("ROUTE", rows(routeRows(group.show())), new int[4]));
+		sections.add(new Section("LOOK OF THIS GROUP", rows(lookRows(group.show())), new int[4]));
+	}
+
+	private List<Row> rows(List<RowId> ids) {
+		List<Row> rows = new ArrayList<>(ids.size());
+		for (RowId id : ids) {
+			rows.add(new Row(id, id.rowName(), null, rowControls[id.ordinal()]));
 		}
-		if (route) {
-			routeRows.add(new Row("Go to next when", null, advanceControl, Kind.CONTROL, 0));
-			if (group.advance() == WaypointGroup.Advance.REACHED) {
-				routeRows.add(new Row("Near means within", null, null, Kind.REACH, INDENT));
-			}
-			int points = group.points().size();
-			routeRows.add(new Row("Progress", points == 0 ? "No points yet" : "Point " + (group.next() + 1) + " of " + points, null, Kind.PROGRESS, 0));
-			routeRows.add(new Row("Restart in a new lobby", null, lobbyControl, Kind.CONTROL, 0));
-		}
-		routeRows.add(new Row("Map of the route", null, mapControl, Kind.CONTROL, 0));
-		sections.add(new Section("ROUTE", routeRows, new int[4]));
-		List<Row> look = new ArrayList<>();
-		look.add(new Row("Marker", null, markerControl, Kind.CONTROL, 0));
-		look.add(new Row("Label", null, labelControl, Kind.CONTROL, 0));
-		if (labelled) {
-			look.add(new Row("Label background", null, backgroundControl, Kind.CONTROL, INDENT));
-			look.add(new Row("Label size", null, null, Kind.LABEL_SIZE, INDENT));
-		}
-		look.add(new Row("Line to next point", null, lineControl, Kind.CONTROL, 0));
-		look.add(new Row("Through walls", null, wallsControl, Kind.CONTROL, 0));
-		look.add(new Row("Color", null, colorControl, Kind.CONTROL, 0));
-		sections.add(new Section("LOOK", look, new int[4]));
+		return rows;
 	}
 
 	/** @return the tab's height for a width */
@@ -261,110 +262,102 @@ final class GroupSettingsCard {
 			shownChanges = feature.store().changes();
 		}
 		build(group);
-		int top = y;
-		for (Section section : sections) {
-			top += SECTION_LABEL;
-			int cardTop = top;
-			for (Row row : section.rows()) {
-				row.top = top;
-				row.height = row.hint != null ? ROW_WITH_HINT : ROW;
-				place(ui, row);
-				top += row.height;
-			}
-			section.box()[0] = x;
-			section.box()[1] = cardTop;
-			section.box()[2] = width;
-			section.box()[3] = top - cardTop;
-			top += SECTION_GAP;
-		}
-		height = top - y;
+		int bottom = layOut(ui, sections.get(0), x, y, width);
+		boolean side = width >= 2 * MIN_COLUMN + COLUMN_GAP;
+		int lookWidth = side ? Math.max(MIN_COLUMN, Math.round((width - COLUMN_GAP) * LOOK_SHARE)) : width;
+		int column = side ? width - COLUMN_GAP - lookWidth : width;
+		int top = bottom + SECTION_GAP;
+		int routeBottom = layOut(ui, sections.get(1), x, top, column);
+		int lookX = side ? x + column + COLUMN_GAP : x;
+		int lookTop = side ? top : routeBottom + SECTION_GAP;
+		int lookBottom = layOut(ui, sections.get(2), lookX, lookTop, lookWidth);
+		noteX = lookX + 2;
+		noteY = lookBottom + NOTE_GAP;
+		noteLines = ui.wrapScaled(NOTE, lookWidth - 4, TextScale.SMALL, 3);
+		height = Math.max(routeBottom, noteY + noteLines.size() * 10) - y;
 		return height;
+	}
+
+	/** Lays out a section's rows in a box; @return its bottom */
+	private int layOut(Ui ui, Section section, int left, int top, int boxWidth) {
+		int rowTop = top + SECTION_LABEL;
+		for (Row row : section.rows()) {
+			row.left = left;
+			row.width = boxWidth;
+			row.top = rowTop;
+			row.height = row.hint != null ? ROW_WITH_HINT : ROW;
+			place(ui, row);
+			rowTop += row.height;
+		}
+		int[] box = section.box();
+		box[0] = left;
+		box[1] = top + SECTION_LABEL;
+		box[2] = boxWidth;
+		box[3] = rowTop - box[1];
+		return rowTop;
 	}
 
 	/** Places a row's control at its right end, centered in the row; what is left of it is the name's, which it never squeezes. */
 	private void place(Ui ui, Row row) {
-		int right = x + width - PAD;
-		int nameWidth = ui.width(row.name) + PAD + row.indent + 12;
-		int room = Math.max(40, width - nameWidth - PAD);
-		switch (row.kind) {
-			case CONTROL -> {
-				int wanted = Math.min(room, row.control.inlineWidth(ui, room));
-				row.control.place(ui, right - wanted, row.top, wanted);
-				row.control.place(ui, right - wanted, row.top + (row.height - row.control.height()) / 2, wanted);
-			}
-			case PROGRESS -> button(ui, restart, RESTART, right, row);
-			case REACH -> button(ui, reach, shown.reach() + " blocks", right, row);
-			case LABEL_SIZE -> button(ui, labelSize, labelSizeName(shown), right, row);
-			case AREAS -> {
-				chipsY = row.top + (row.height - CHIP_HEIGHT) / 2;
-			}
-			default -> {
-			}
+		int right = row.left + row.width - PAD;
+		if (row.control == null) {
+			chipsY = row.top + (row.height - CHIP_HEIGHT) / 2;
+			return;
 		}
-	}
-
-	private static void button(Ui ui, int[] box, String text, int right, Row row) {
-		int w = Math.round(ui.widthScaled(text, TextScale.SMALL)) + 2 * CHIP_PAD + 4;
-		box[0] = right - w;
-		box[1] = row.top + (row.height - BUTTON_HEIGHT) / 2;
-		box[2] = w;
-	}
-
-	private static String labelSizeName(WaypointGroup group) {
-		int best = 0;
-		for (int i = 1; i < LABEL_SIZES.length; i++) {
-			if (Math.abs(group.labelSize() - LABEL_SIZES[i]) < Math.abs(group.labelSize() - LABEL_SIZES[best])) {
-				best = i;
-			}
+		int nameWidth = ui.width(row.name) + PAD + NAME_GAP;
+		int room = Math.max(40, row.width - nameWidth - PAD);
+		boolean withCount = row.id == RowId.SHOW && countShown(shown.show());
+		int countWidth = withCount ? Math.min(COUNT_WIDTH, countControl.inlineWidth(ui, room)) : 0;
+		int controlRoom = withCount ? Math.max(40, room - countWidth - CONTROL_GAP) : room;
+		int wanted = Math.min(controlRoom, row.control.inlineWidth(ui, controlRoom));
+		row.control.place(ui, right - wanted, row.top, wanted);
+		row.control.place(ui, right - wanted, row.top + (row.height - row.control.height()) / 2, wanted);
+		if (withCount) {
+			int countRight = right - wanted - CONTROL_GAP;
+			countControl.place(ui, countRight - countWidth, row.top, countWidth);
+			countControl.place(ui, countRight - countWidth, row.top + (row.height - countControl.height()) / 2, countWidth);
 		}
-		return LABEL_SIZE_NAMES[best];
 	}
 
 	void render(Ui ui, int mouseX, int mouseY) {
 		for (Section section : sections) {
 			int[] box = section.box();
-			ui.sectionLabel(section.title(), x + 4, box[1] - SECTION_LABEL + 4, ui.palette.textSecondary());
+			ui.sectionLabel(section.title(), box[0] + 4, box[1] - SECTION_LABEL + 4, ui.palette.textSecondary());
 			ui.rounded(box[0], box[1], box[2], box[3], Radius.LG, ui.palette.card());
 			ui.ring(box[0], box[1], box[2], box[3], Radius.LG, 1, ui.palette.cardBorder());
 			for (int i = 0; i < section.rows().size(); i++) {
 				Row row = section.rows().get(i);
 				if (i > 0) {
-					ui.fill(x + PAD, row.top, width - 2 * PAD, 1, ui.palette.cardBorder());
+					ui.fill(row.left + PAD, row.top, row.width - 2 * PAD, 1, ui.palette.cardBorder());
 				}
-				int nameX = x + PAD + row.indent;
+				int nameX = row.left + PAD;
 				int middle = row.top + row.height / 2;
-				int nameColor = row.indent > 0 ? Ui.mix(ui.palette.text(), ui.palette.textSecondary(), 0.25f) : ui.palette.text();
 				if (row.hint == null) {
-					ui.textMiddle(row.name, nameX, middle, nameColor);
+					ui.textMiddle(row.name, nameX, middle, ui.palette.text());
 				} else {
-					ui.textAtScaled(row.name, nameX, middle - 9, TextScale.BODY, nameColor);
+					ui.textAtScaled(row.name, nameX, middle - 9, TextScale.BODY, ui.palette.text());
 					ui.textAtScaled(row.hint, nameX, middle + 2, TextScale.SMALL, ui.palette.textSecondary());
 				}
-				switch (row.kind) {
-					case CONTROL -> row.control.renderSafely(ui, mouseX, mouseY);
-					case AREAS -> drawAreas(ui, nameX + Math.max(ui.width(row.name), Math.round(ui.widthScaled(row.hint, TextScale.SMALL))) + 12, mouseX, mouseY);
-					case PROGRESS -> drawButton(ui, restart, RESTART, mouseX, mouseY);
-					case REACH -> drawButton(ui, reach, shown.reach() + " blocks", mouseX, mouseY);
-					case LABEL_SIZE -> drawButton(ui, labelSize, labelSizeName(shown), mouseX, mouseY);
-					default -> {
+				if (row.control == null) {
+					drawAreas(ui, row, nameX + Math.max(ui.width(row.name), Math.round(ui.widthScaled(row.hint, TextScale.SMALL))) + 12, mouseX, mouseY);
+				} else {
+					row.control.renderSafely(ui, mouseX, mouseY);
+					if (row.id == RowId.SHOW && countShown(shown.show())) {
+						countControl.renderSafely(ui, mouseX, mouseY);
 					}
 				}
 			}
 		}
-	}
-
-	private static void drawButton(Ui ui, int[] box, String text, int mouseX, int mouseY) {
-		boolean over = mouseX >= box[0] && mouseX < box[0] + box[2] && mouseY >= box[1] && mouseY < box[1] + BUTTON_HEIGHT;
-		ui.rounded(box[0], box[1], box[2], BUTTON_HEIGHT, Radius.SM, Ui.mix(ui.palette.control(), 0xFFFFFFFF, over ? 0.1f : 0.04f));
-		ui.ring(box[0], box[1], box[2], BUTTON_HEIGHT, Radius.SM, 1, ui.palette.controlBorder());
-		ui.textAtScaled(text, box[0] + CHIP_PAD + 2, box[1] + BUTTON_HEIGHT / 2f - 3.5f, TextScale.SMALL, ui.palette.text());
+		for (int i = 0; i < noteLines.size(); i++) {
+			ui.textAtScaled(noteLines.get(i), noteX, noteY + i * 10, TextScale.SMALL, ui.palette.textSecondary());
+		}
 	}
 
 	/**
 	 * The group's areas as chips, ending at the right, with "+ Add" last; a chip's "×" on hover takes the area away. An area's name is one the
 	 * player chose, so it is the only text here that may be cut short, with the whole name on hover.
 	 */
-	private void drawAreas(Ui ui, int leftLimit, int mouseX, int mouseY) {
+	private void drawAreas(Ui ui, Row row, int leftLimit, int mouseX, int mouseY) {
 		List<String> areas = shown.areas();
 		int count = areas.size() + 1;
 		if (chipX.length < count) {
@@ -372,7 +365,7 @@ final class GroupSettingsCard {
 			chipWidth = new int[count];
 		}
 		chipCount = count;
-		int right = x + width - PAD;
+		int right = row.left + row.width - PAD;
 		for (int i = count - 1; i >= 0; i--) {
 			boolean add = i == areas.size();
 			String full = add ? ADD_AREA : WaypointAreas.nameOf(areas.get(i));
@@ -418,18 +411,6 @@ final class GroupSettingsCard {
 				}
 			}
 		}
-		if (button == ScreenInput.LEFT && hit(restart, mouseX, mouseY) && shown.show() == WaypointGroup.Show.NEXT) {
-			restart(shown);
-			return true;
-		}
-		if (button == ScreenInput.LEFT && hit(reach, mouseX, mouseY) && shown.show() == WaypointGroup.Show.NEXT && shown.advance() == WaypointGroup.Advance.REACHED) {
-			menu.open(reach[0] + reach[2], reach[1] + BUTTON_HEIGHT + 2, reachItems(shown));
-			return true;
-		}
-		if (button == ScreenInput.LEFT && hit(labelSize, mouseX, mouseY) && shown.label() != WaypointGroup.Label.OFF) {
-			menu.open(labelSize[0] + labelSize[2], labelSize[1] + BUTTON_HEIGHT + 2, labelSizeItems(shown));
-			return true;
-		}
 		for (Control control : controls) {
 			if (inRows(control) && control.mouseClicked(mouseX, mouseY, button)) {
 				return true;
@@ -438,8 +419,11 @@ final class GroupSettingsCard {
 		return true;
 	}
 
-	/** @return whether a control has a row now: one left out (how many ahead without Next) takes no clicks */
+	/** @return whether a control has a row now: one left out (the count with All) takes no clicks */
 	private boolean inRows(Control control) {
+		if (control == countControl) {
+			return shown != null && countShown(shown.show());
+		}
 		for (Section section : sections) {
 			for (Row row : section.rows()) {
 				if (row.control == control) {
@@ -450,43 +434,12 @@ final class GroupSettingsCard {
 		return false;
 	}
 
-	private static boolean hit(int[] box, double mouseX, double mouseY) {
-		return box[2] > 0 && mouseX >= box[0] && mouseX < box[0] + box[2] && mouseY >= box[1] && mouseY < box[1] + BUTTON_HEIGHT;
-	}
-
 	/** Starts the route at its first point again, now. */
 	void restart(WaypointGroup group) {
 		group.restart();
 		UiSounds.click();
 		feature.store().changed(group);
 		shownChanges = feature.store().changes();
-	}
-
-	/** @return the reaches a point counts as reached in, a mark on the group's */
-	private List<WaypointMenu.Item> reachItems(WaypointGroup group) {
-		List<WaypointMenu.Item> items = new ArrayList<>();
-		for (int blocks = RouteProgress.MIN_REACH; blocks <= RouteProgress.MAX_REACH; blocks += blocks < 6 ? 1 : 2) {
-			int chosen = blocks;
-			items.add(WaypointMenu.Item.of((blocks == group.reach() ? "✓ " : "    ") + blocks + " blocks", () -> {
-				group.reach(chosen);
-				feature.store().changed(group);
-			}));
-		}
-		return items;
-	}
-
-	/** @return the sizes of the labels, a mark on the group's */
-	private List<WaypointMenu.Item> labelSizeItems(WaypointGroup group) {
-		List<WaypointMenu.Item> items = new ArrayList<>();
-		for (int i = 0; i < LABEL_SIZES.length; i++) {
-			float size = LABEL_SIZES[i];
-			boolean current = Math.abs(group.labelSize() - size) < 0.01f;
-			items.add(WaypointMenu.Item.of((current ? "✓ " : "    ") + LABEL_SIZE_NAMES[i], () -> {
-				group.labelSize(size);
-				feature.store().changed(group);
-			}));
-		}
-		return items;
 	}
 
 	void renderOverlay(Ui ui, int mouseX, int mouseY) {

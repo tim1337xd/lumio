@@ -3,8 +3,9 @@ package dev.tim1337.lumio.api;
 import net.minecraft.world.entity.Entity;
 
 /**
- * Outlines entities with the game's glowing outline, in a color of choice. Asked for every entity in every frame, so all methods must return
- * fast; they must only outline what the player can see (see the server rules in API.md).
+ * Outlines entities with the game's glowing outline, in a color of choice. Asked for every entity in every frame (also by other mods, such as an
+ * entity culler, for entities the frame then does not draw), so all methods must return fast. The game's own outline shows through walls; Lumio's
+ * own ({@link #outlineWidth}) never does (see the server rules in API.md).
  */
 public interface EntityHighlighter {
 	/** @return whether the entity is outlined now */
@@ -14,7 +15,8 @@ public interface EntityHighlighter {
 	int outlineColor(Entity entity);
 
 	/**
-	 * Lumio's own outline instead of the game's: a line this wide around the entity, drawn only where the entity is seen (never through walls). In a frame
+	 * Lumio's own outline instead of the game's: a line this wide around the entity, drawn with the entity in each frame the game draws it, and only
+	 * where it is seen: tested against the world's depth pixel by pixel, never through walls. In a frame
 	 * where any glowing entity asks for it, all outlines of that frame are drawn this way, with the widest line and glow asked.
 	 *
 	 * @return the width of the line in screen pixels, up to 8; 0 (the default) leaves the game's glowing outline

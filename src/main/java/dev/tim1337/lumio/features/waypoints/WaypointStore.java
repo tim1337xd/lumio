@@ -3,13 +3,13 @@ package dev.tim1337.lumio.features.waypoints;
 import dev.tim1337.lumio.api.experimental.util.Logs;
 import dev.tim1337.lumio.api.experimental.util.ModFiles;
 import dev.tim1337.lumio.api.experimental.util.Threads;
+import dev.tim1337.lumio.util.DataFiles;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -34,6 +34,8 @@ public final class WaypointStore {
 	static final long SAVE_DELAY_MILLIS = 2000L;
 	private static final int MAX_SCOPE = 80;
 	private static final Pattern NOT_IN_NAME = Pattern.compile("[^a-z0-9._-]");
+	/** Names Windows takes for a device, also with an extension after them ("con.json"). */
+	private static final Pattern DEVICE_NAME = Pattern.compile("(con|prn|aux|nul|com[0-9]|lpt[0-9])(\\..*)?");
 	private static final ExecutorService FILES = Threads.daemonExecutor("Lumio waypoints");
 
 	/** The folder, asked for only when a file is read or written: the config folder is not known yet while the features are made. */
@@ -52,6 +54,8 @@ public final class WaypointStore {
 	/** Counts the scope changes, so a file read for an earlier scope is not taken in after the player moved on. */
 	private int generation;
 	private int changes;
+	/** Whether a group read from an older file had its own label background on, until the feature takes it ({@link #takeOldLabelBackground}). */
+	private boolean oldLabelBackground;
 
 	public WaypointStore(Supplier<Path> folder) {
 		this.folder = folder;
@@ -68,7 +72,7 @@ public final class WaypointStore {
 		if (name.length() > MAX_SCOPE) {
 			name = name.substring(0, MAX_SCOPE);
 		}
-		return name.isEmpty() || name.equals(GLOBAL) || name.startsWith(".") ? "_" + name : name;
+		return name.isEmpty() || name.equals(GLOBAL) || name.startsWith(".") || DEVICE_NAME.matcher(name).matches() ? "_" + name : name;
 	}
 
 	/** @return every group: those everywhere first, then the scope's; empty until they are read */
@@ -98,6 +102,7 @@ public final class WaypointStore {
 			mainThread.accept(() -> {
 				global.addAll(0, read);
 				globalLoaded = true;
+				globalDirty |= takeOldKeys(read);
 				rebuild();
 			});
 		});
@@ -130,9 +135,37 @@ public final class WaypointStore {
 				}
 				local.addAll(0, read);
 				localLoaded = true;
+				localDirty |= takeOldKeys(read);
 				rebuild();
 			});
 		});
+	}
+
+	/**
+	 * Notes a label background an older file gave a group of its own (2026-11-30: one switch for all waypoints now).
+	 *
+	 * @return whether one did: its file is written again without it, so it counts once
+	 */
+	private boolean takeOldKeys(List<WaypointGroup> read) {
+		boolean found = false;
+		for (WaypointGroup group : read) {
+			if (group.oldLabelBackground()) {
+				group.oldLabelBackground(false);
+				found = true;
+			}
+		}
+		if (found) {
+			oldLabelBackground = true;
+			touch();
+		}
+		return found;
+	}
+
+	/** @return whether a group read since the last call had its own label background on, which now turns the general one on */
+	public boolean takeOldLabelBackground() {
+		boolean found = oldLabelBackground;
+		oldLabelBackground = false;
+		return found;
 	}
 
 	/** Adds a group: to those everywhere when it shows everywhere and no add-on's world is in play, otherwise to the scope's. */
@@ -256,7 +289,7 @@ public final class WaypointStore {
 		FILES.execute(() -> {
 			Path file = fileOf(name);
 			try {
-				ModFiles.writeAtomically(file, text);
+				DataFiles.write(file, text);
 			} catch (IOException e) {
 				Logs.warn("Could not keep the waypoints in {}", file.getFileName(), e);
 			}
@@ -264,20 +297,17 @@ public final class WaypointStore {
 	}
 
 	private static List<WaypointGroup> readFile(Path file) {
-		if (!Files.isRegularFile(file)) {
-			return List.of();
-		}
-		try {
-			JsonObject root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
-			List<String> seen = new ArrayList<>();
-			return WaypointJson.read(root, saved -> {
-				String id = saved == null || seen.contains(saved) ? "g" + seen.size() : saved;
-				seen.add(id);
-				return id;
-			});
-		} catch (IOException | RuntimeException e) {
-			Logs.warn("Could not read the waypoints in {}", file.getFileName(), e);
-			return List.of();
-		}
+		List<WaypointGroup> groups = DataFiles.read(file, WaypointStore::parse);
+		return groups == null ? List.of() : groups;
+	}
+
+	private static List<WaypointGroup> parse(String text) {
+		JsonObject root = JsonParser.parseString(text).getAsJsonObject();
+		List<String> seen = new ArrayList<>();
+		return WaypointJson.read(root, saved -> {
+			String id = saved == null || seen.contains(saved) ? "g" + seen.size() : saved;
+			seen.add(id);
+			return id;
+		});
 	}
 }

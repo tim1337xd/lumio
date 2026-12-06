@@ -113,7 +113,7 @@ public final class Glass {
 		float density = target == UiGlow.Target.BUTTONS ? Mth.clamp(opacity + 0.22f, 0f, 1f) : opacity;
 		// a flat pane has no shadow and does not bend the picture at its edge
 		boolean flat = (flags & GlassPanes.FLAG_FLAT) != 0;
-		return new GlassPanes.Style(tint, density, blur, flat ? 0f : refraction, flat ? 0f : dispersion, effect,
+		return GlassPanes.Style.of(tint, density, blur, flat ? 0f : refraction, flat ? 0f : dispersion, effect,
 			flat ? 0f : window ? 22f : target == UiGlow.Target.BUTTONS ? 4f : 9f, flat ? 0f : window ? 0.5f : target == UiGlow.Target.BUTTONS ? 0.22f : 0.34f,
 			UiGlow.spread(target), UiGlow.strength(target, shown), 0xFFFFFF, window ? 16f : 10f, accent, lit, flags, flowShare);
 	}

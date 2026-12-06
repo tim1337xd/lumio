@@ -11,10 +11,13 @@ import dev.tim1337.lumio.features.visual.screen.chat.ChatLookAccess;
 import dev.tim1337.lumio.mixin.accessor.ChatComponentAccessor;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
@@ -31,6 +34,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** Chat size scaling, positioning above the status bars, message timestamps and collapsing of repeated messages. */
 @Mixin(ChatComponent.class)
@@ -127,6 +131,15 @@ public abstract class ChatComponentMixin {
 		}
 	}
 
+	/** The chat was cleared (F3 + D, leaving a world): a message after it starts a new count, not "(x18)" of lines no longer shown. */
+	@Inject(method = "clearMessages", at = @At("TAIL"))
+	private void lumio$cleared(boolean history, CallbackInfo info) {
+		ChatFeature chat = ModFeatures.CHAT;
+		if (chat != null) {
+			chat.chatCleared();
+		}
+	}
+
 	@Inject(method = "resetChatScroll", at = @At("TAIL"))
 	private void lumio$scrollReset(CallbackInfo info) {
 		ChatFeature chat = ModFeatures.CHAT;
@@ -160,7 +173,7 @@ public abstract class ChatComponentMixin {
 
 	/**
 	 * The chat is laid out from the screen height passed here (40 above it). Where the mod's status bars are in the way, a smaller height is passed
-	 * so the chat sits above them, unless the player chose to have the chat over the hotbar. Rendering and click handling both go through this
+	 * so the chat sits above them, unless the player chose to have the chat over the hotbar or placed it elsewhere. Rendering and click handling both go through this
 	 * method, so lines are clicked where they are shown.
 	 */
 	@ModifyVariable(method = "extractRenderState(Lnet/minecraft/client/gui/components/ChatComponent$ChatGraphicsAccess;IILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;)V",
@@ -168,11 +181,31 @@ public abstract class ChatComponentMixin {
 	private int lumio$aboveBars(int screenHeight) {
 		StatusBarsHudFeature bars = ModFeatures.STATUS;
 		ChatFeature chat = ModFeatures.CHAT;
-		if (bars == null || chat != null && chat.overHotbar()) {
+		if (bars == null || chat != null && !chat.aboveBars()) {
 			return screenHeight;
 		}
 		int bottom = screenHeight - 40;
 		return screenHeight - bars.chatLift(bottom, bottom - getHeight(), chat != null && chat.isEnabled() ? chat.liftWidth() : getWidth() + 8);
+	}
+
+	/** Whether the message being added is only stored, as the open tab does not show it. */
+	@Unique
+	private boolean lumio$storedOnly;
+
+	/** The game drops a message its filter refuses, for good: one only the open tab refuses is kept for its own tab. */
+	@WrapOperation(method = "addMessage", at = @At(value = "INVOKE", target = "Ljava/util/function/Predicate;test(Ljava/lang/Object;)Z"))
+	private boolean lumio$store(Predicate<GuiMessage> filter, Object message, Operation<Boolean> original) {
+		boolean shown = original.call(filter, message);
+		ChatFeature chat = ModFeatures.CHAT;
+		lumio$storedOnly = !shown && chat != null && chat.storesHidden(filter, (GuiMessage) message);
+		return shown || lumio$storedOnly;
+	}
+
+	@WrapOperation(method = "addMessage", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;addMessageToDisplayQueue(Lnet/minecraft/client/multiplayer/chat/GuiMessage;)V"))
+	private void lumio$show(ChatComponent self, GuiMessage message, Operation<Void> original) {
+		if (!lumio$storedOnly) {
+			original.call(self, message);
+		}
 	}
 
 	/** Every incoming chat message passes here (HEAD of addMessage): it gets a timestamp and replaces an identical earlier message. */

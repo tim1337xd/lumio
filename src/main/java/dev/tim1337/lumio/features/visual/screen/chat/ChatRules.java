@@ -12,14 +12,28 @@ import java.util.regex.Pattern;
  * is never changed. No game in here, so it is unit tested.
  */
 public final class ChatRules {
+	/**
+	 * What may stand before a player's name in public chat on SkyBlock: the SkyBlock level and the player's emblem, a symbol of one or two characters
+	 * (a resource pack glyph or a sign such as ♲), as in "[338] ✿ [VIP+] Name: hi". Recorded 2026-12-01: without it a public line had no sender and
+	 * no "+ Waypoint".
+	 */
+	private static final String LEVEL_AND_EMBLEM = "(?:\\[\\d{1,4}]\\s+(?:[^\\w\\s\\[\\]:]{1,2}\\s+)?)?";
 	/** "[MVP+] Steve123: hi", "Party > [VIP] Bob: hi", "Guild > [MVP] Eve [Officer]: hi", "From [MVP+] Cara: hi". A line of the game has no name and a colon at this place, or none the player list knows. */
-	private static final Pattern SENDER = Pattern.compile("^(?:(?:Party|P|Guild|G|Officer|O)\\s*[>»]\\s*|(?:From|To)\\s+)?(?:\\[[^\\]]{1,16}]\\s*)*([A-Za-z0-9_]{1,16})(?:\\s*\\[[^\\]]{1,16}])*\\s*:\\s");
-	/** A player's message, for the coordinates in it: the channel (also co-op), ranks and badges, a real player name, the colon, then the message. */
-	private static final Pattern PLAYER_MESSAGE = Pattern.compile(
-		"^(?:(?:Party|P|Guild|G|Officer|O|Co-op)\\s*[>»]\\s*|(?:From|To)\\s+)?((?:\\[[^\\]]{1,16}]\\s*)*)([A-Za-z0-9_]{3,16})(?:\\s*\\[[^\\]]{1,16}])*\\s*:\\s(.*)$");
+	private static final Pattern SENDER = Pattern.compile("^(?:(?:Party|P|Guild|G|Officer|O|Co-op)\\s*[>»]\\s*|(?:From|To)\\s+)?" + LEVEL_AND_EMBLEM
+		+ "(?:\\[[^\\]]{1,16}]\\s*)*([A-Za-z0-9_]{1,16})(?:\\s*\\[[^\\]]{1,16}])*\\s*:\\s");
+	/**
+	 * A player's message, for the coordinates in it: the channel (all, party, guild, officer, co-op, private messages), the level and emblem, ranks
+	 * and badges, a real player name, the colon, then the message.
+	 */
+	private static final Pattern PLAYER_MESSAGE = Pattern.compile("^(?:(?:Party|P|Guild|G|Officer|O|Co-op)\\s*[>»]\\s*|(?:From|To)\\s+)?" + LEVEL_AND_EMBLEM
+		+ "((?:\\[[^\\]]{1,16}]\\s*)*)([A-Za-z0-9_]{3,16})(?:\\s*\\[[^\\]]{1,16}])*\\s*:\\s(.*)$");
 	/** The game's own speakers, whose lines look like a player's: "[BOSS] Maxor: …", "[NPC] Elle: …", "[STATUE] Oruo the Omniscient: …". */
 	private static final Pattern GAME_SPEAKER = Pattern.compile("\\[(?:BOSS|NPC|STATUE|SECRET|CROWD)]");
-	private static final Pattern URL =Pattern.compile("(?:https?://|www\\.)[^\\s]+|\\b[a-z0-9-]+\\.(?:net|com|org|gg|io)/[^\\s]*", Pattern.CASE_INSENSITIVE);
+	/**
+	 * A web address in a line. A bare address starts only where a run of its letters starts (not after a letter, digit, "_" or "-"): a search
+	 * that could start again inside a long run took time by the square of the line's length.
+	 */
+	private static final Pattern URL = Pattern.compile("(?:https?://|www\\.)[^\\s]+|(?<![\\w-])[a-z0-9-]+\\.(?:net|com|org|gg|io)/[^\\s]*", Pattern.CASE_INSENSITIVE);
 	private static final int NOON = 12;
 
 	private ChatRules() {
@@ -129,6 +143,20 @@ public final class ChatRules {
 		return lower.startsWith("http://") || lower.startsWith("https://") ? link : "https://" + link;
 	}
 
+	/**
+	 * @param webLinks the game's own Web Links option (Chat Settings): off, the game's chat opens no link, and neither does this one
+	 * @return the address the first link of a line opens (only http or https, after the game's question), or null when none opens
+	 */
+	public static String linkTarget(String text, boolean webLinks) {
+		int[] link = webLinks ? link(text) : null;
+		if (link == null) {
+			return null;
+		}
+		String target = openable(text.substring(link[0], link[1]));
+		String lower = target.toLowerCase(Locale.ROOT);
+		return lower.startsWith("https://") || lower.startsWith("http://") ? target : null;
+	}
+
 	/** @return what stands after a repeated message: " (x2)" */
 	public static String countText(int count) {
 		return " (x" + count + ")";
@@ -158,6 +186,11 @@ public final class ChatRules {
 		public T replaced(String key, long now) {
 			Seen<T> before = seen.get(key);
 			return before != null && now - before.at() < spanMillis ? before.shown() : null;
+		}
+
+		/** Forgets every message: the chat was cleared, so none of them is shown any more to be counted on. */
+		public void clear() {
+			seen.clear();
 		}
 
 		/** Remembers a message, as what is shown for it now. */

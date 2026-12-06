@@ -11,8 +11,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.world.entity.Entity;
 
-/** The outline color of the entities the add-ons outline ({@link EntityHighlighter}); the game queries it every frame. With Lumio's outline
- * ({@link HighlightOutlines}) it is the code of the entity's slot. */
+/**
+ * The outline color of the entities the add-ons outline ({@link EntityHighlighter}); the game asks it where it extracts a glowing entity for the frame.
+ * With Lumio's outline ({@link HighlightOutlines}) it is the code of the entity's slot, and the entity asks for Lumio's outline in this frame.
+ */
 @Mixin(Entity.class)
 public abstract class EntityTeamColorMixin {
 	@Inject(method = "getTeamColor", at = @At("HEAD"), cancellable = true)
@@ -21,8 +23,9 @@ public abstract class EntityTeamColorMixin {
 		for (EntityHighlighter highlighter : Addons.highlighters()) {
 			int color = highlighter.outlineColor(entity);
 			if (color >= 0) {
-				// with Lumio's outline the silhouette carries the code of the entity's slot, whose color and distance the outline pass reads
-				cir.setReturnValue(highlighter.outlineWidth(entity) > 0f ? HighlightOutlines.code(entity, color) : color);
+				float width = highlighter.outlineWidth(entity);
+				// with Lumio's outline the silhouette carries the code of the entity's slot, whose color the outline pass reads
+				cir.setReturnValue(width > 0f ? HighlightOutlines.code(entity, color, width, highlighter.glowWidth(entity)) : color);
 				return;
 			}
 		}

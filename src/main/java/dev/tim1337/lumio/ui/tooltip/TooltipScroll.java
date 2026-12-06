@@ -1,42 +1,39 @@
 package dev.tim1337.lumio.ui.tooltip;
 
 /**
- * How far a long tooltip is scrolled, for one hovered item at a time: within its limits, reset when the item changes. Plain numbers, so it is unit tested.
+ * How far a long tooltip is scrolled: within its limits, until it is told that another item's starts. Plain numbers, so it is unit tested.
  */
 public final class TooltipScroll {
 	/** How far one notch of the wheel goes, in tooltip pixels, and how much further with Shift. */
 	static final int STEP = 12;
 	static final int SHIFT_FACTOR = 4;
 
-	private int offset;
+	/**
+	 * Where the player scrolled to, with the parts of a pixel that the small turns of a touchpad add up from. It stays when the tooltip gets shorter, so a line
+	 * that is gone for a moment does not move what is read: only {@link #offset} is kept within the limits.
+	 */
+	private double wanted;
 	private int most;
-	private Object item;
 
-	/** Tells it what is shown: which item, and how much of it does not fit. A new item starts at the top. */
-	public void show(Object shownItem, int contentHeight, int visibleHeight) {
-		if (shownItem != item) {
-			item = shownItem;
-			offset = 0;
-		}
+	/** Tells it how much of the tooltip there is and how much of that fits, as it is drawn now. */
+	public void show(int contentHeight, int visibleHeight) {
 		most = Math.max(0, contentHeight - visibleHeight);
-		offset = Math.clamp(offset, 0, most);
 	}
 
-	/** Forgets the item, so that the next one starts at the top. */
+	/** Another item's tooltip: it starts at the top. */
 	public void clear() {
-		item = null;
-		offset = 0;
+		wanted = 0;
 		most = 0;
 	}
 
-	/** Moves by notches of the wheel; up is positive, as the game has them. */
+	/** Moves by notches of the wheel, or parts of one; up is positive, as the game has them. */
 	public void wheel(double notches, boolean fast) {
-		long moved = Math.round(notches * STEP * (fast ? SHIFT_FACTOR : 1));
-		offset = (int) Math.clamp(offset - moved, 0L, most);
+		double from = Math.min(wanted, most);
+		wanted = Math.clamp(from - notches * STEP * (fast ? SHIFT_FACTOR : 1), 0.0, most);
 	}
 
 	public int offset() {
-		return offset;
+		return (int) Math.min(Math.round(wanted), most);
 	}
 
 	/** @return whether there is anything to scroll */
@@ -46,11 +43,11 @@ public final class TooltipScroll {
 
 	/** @return whether more lies below what is shown */
 	public boolean moreBelow() {
-		return offset < most;
+		return offset() < most;
 	}
 
 	/** @return how far it is scrolled, from 0 to 1 */
 	public float share() {
-		return most == 0 ? 0f : (float) offset / most;
+		return most == 0 ? 0f : (float) offset() / most;
 	}
 }

@@ -40,6 +40,8 @@ public final class RecentChanges {
 		/** The saved value before the change, which undoing loads again; null if the setting cannot be loaded. */
 		private final JsonElement undo;
 		private final boolean wasOn;
+		/** Puts the switches of a toggled feature back, each part as it was; null for a setting. */
+		private final Runnable switchBack;
 		private Value after;
 		private JsonElement saved;
 		private boolean on;
@@ -53,6 +55,7 @@ public final class RecentChanges {
 			this.before = pending.before;
 			this.undo = pending.saved;
 			this.wasOn = pending.wasOn;
+			this.switchBack = pending.switchBack;
 			this.after = after;
 			this.saved = saved;
 			this.on = on;
@@ -114,7 +117,7 @@ public final class RecentChanges {
 	}
 
 	/** A setting changed by the input that is handled: what it is and its value before. */
-	private record Pending(Feature owner, Setting<?> shown, boolean toggle, Value before, JsonElement saved, boolean wasOn) {
+	private record Pending(Feature owner, Setting<?> shown, boolean toggle, Value before, JsonElement saved, boolean wasOn, Runnable switchBack) {
 		private Object key() {
 			return toggle ? owner : shown;
 		}
@@ -205,7 +208,7 @@ public final class RecentChanges {
 		restoring = true;
 		try {
 			if (change.toggle) {
-				change.feature.setEnabled(change.wasOn);
+				change.switchBack.run();
 			} else {
 				change.setting.load(change.undo);
 			}
@@ -226,8 +229,8 @@ public final class RecentChanges {
 					Feature owner = feature.isChild() ? feature.parent() : feature;
 					// a feature's switch, or the switch of a part when the feature is turned on or off as a whole
 					boolean toggle = shown == setting && setting.key().equals("enabled");
-					return toggle ? new Pending(owner, shown, true, null, null, owner.isAnyOn())
-						: new Pending(owner, shown, false, Value.of(shown), shown.save(), false);
+					return toggle ? new Pending(owner, shown, true, null, null, owner.isAnyOn(), owner.switchesAsNow())
+						: new Pending(owner, shown, false, Value.of(shown), shown.save(), false, null);
 				}
 			}
 		}

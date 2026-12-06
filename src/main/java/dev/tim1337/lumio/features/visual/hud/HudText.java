@@ -1,6 +1,7 @@
 package dev.tim1337.lumio.features.visual.hud;
 
 import dev.tim1337.lumio.ModFeatures;
+import dev.tim1337.lumio.api.experimental.draw.TextMeasures;
 import dev.tim1337.lumio.ui.Ui;
 
 import net.minecraft.client.gui.Font;
@@ -29,6 +30,12 @@ final class HudText {
 	private float unit = -1f;
 	private float room = -1f;
 	private boolean gameFont;
+	/** The {@link TextMeasures} generation the layouts were made at: a font reload or a setting change drops them. */
+	private int madeAt = Integer.MIN_VALUE;
+	/** The layout for the width before, for the same font and zoom, kept beside the current one; null when there is none. */
+	private List<Ui.Piece> spareLaidOut;
+	private float spareWidth;
+	private float spareRoom = -1f;
 
 	HudText(FormattedText source) {
 		this(source, 1f, false);
@@ -56,10 +63,32 @@ final class HudText {
 	void layout(Font font, float maxWidth) {
 		boolean game = gameFontNow();
 		float nowUnit = unitNow(game);
-		if (nowUnit == unit && game == gameFont && maxWidth == room && laidOut != null) {
+		int generation = TextMeasures.generation();
+		if (nowUnit != unit || game != gameFont || generation != madeAt) {
+			// another font, zoom or font load: neither remembered layout fits it
+			laidOut = null;
+			spareLaidOut = null;
+		} else if (maxWidth == room && laidOut != null) {
 			return;
+		} else if (maxWidth == spareRoom && spareLaidOut != null) {
+			// a panel that lays a line out at two widths each frame (the scoreboard's label, alone and beside its value) swaps between them
+			List<Ui.Piece> pieces = laidOut;
+			float pieceWidth = width;
+			float pieceRoom = room;
+			laidOut = spareLaidOut;
+			width = spareWidth;
+			room = spareRoom;
+			spareLaidOut = pieces;
+			spareWidth = pieceWidth;
+			spareRoom = pieceRoom;
+			return;
+		} else if (laidOut != null) {
+			spareLaidOut = laidOut;
+			spareWidth = width;
+			spareRoom = room;
 		}
 		unit = nowUnit;
+		madeAt = generation;
 		gameFont = game;
 		room = maxWidth;
 		FormattedText text = source;
@@ -91,12 +120,17 @@ final class HudText {
 
 	private float natural = -1f;
 	private float naturalUnit = -1f;
+	private boolean naturalGame;
+	private int naturalAt = Integer.MIN_VALUE;
 
 	/** @return the width of the whole text, uncut, at its size in the font in use now: what a panel needs to show it without "…" */
 	float naturalWidth(Font font) {
 		boolean game = gameFontNow();
 		float nowUnit = unitNow(game);
-		if (nowUnit != naturalUnit) {
+		int generation = TextMeasures.generation();
+		if (nowUnit != naturalUnit || game != naturalGame || generation != naturalAt) {
+			naturalGame = game;
+			naturalAt = generation;
 			naturalUnit = nowUnit;
 			boolean before = gameFont;
 			float unitBefore = unit;

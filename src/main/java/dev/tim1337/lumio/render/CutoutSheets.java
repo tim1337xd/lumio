@@ -7,7 +7,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 
 import java.awt.image.BufferedImage;
@@ -66,7 +65,7 @@ public final class CutoutSheets {
 	}
 
 	private static Identifier register(Identifier id, String name, NativeImage image) {
-		DynamicTexture texture = new DynamicTexture(() -> name, image);
+		PictureTexture texture = new PictureTexture(() -> name, image);
 		texture.upload();
 		Minecraft.getInstance().getTextureManager().register(id, texture);
 		return id;

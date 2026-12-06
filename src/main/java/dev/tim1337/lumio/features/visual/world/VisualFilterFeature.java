@@ -2,6 +2,7 @@ package dev.tim1337.lumio.features.visual.world;
 
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
 import dev.tim1337.lumio.api.experimental.filter.VisualFilters;
+import dev.tim1337.lumio.api.experimental.util.FeatureGuard;
 import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.setting.BooleanSetting;
 import dev.tim1337.lumio.config.setting.EnumSetting;
@@ -129,7 +130,7 @@ public class VisualFilterFeature extends Feature {
 		summary("Less clutter in the world and on the screen");
 		deathTags.visibleWhen(deaths::get);
 		fireIcon.visibleWhen(() -> fire.get() == Fire.HIDE);
-		net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+		net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(FeatureGuard.of(id()).letGo(dyingTags::clear).tick(this::tick));
 	}
 
 	/** An add-on's rule, with its switch in a section of its own. */

@@ -19,16 +19,11 @@ import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTextureView;
-import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 
 import org.joml.Matrix4f;
-import org.joml.Vector3fc;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 
@@ -37,16 +32,19 @@ import java.util.function.Supplier;
 
 /**
  * Lumio's own outline of the highlighted entities, in place of the game's glow in a frame where an add-on asks for it
- * ({@code EntityHighlighter.outlineWidth}). The game still draws the entities' silhouettes in their colors into its outline target; instead of its blur,
- * the distance of every pixel to the nearest silhouette is found exactly, across and then down (two passes, as wide as the line and the glow), and a
- * line of the asked width with a soft glow beyond it is laid over the screen. It is tested against the depth of the world twice, where the silhouette
- * is and where the line is, so nothing of it shows through a wall. A coarse picture of where silhouettes are, one texel per 8 by 8 pixels, grown by
- * the reach, lets the two passes stop at once everywhere else, so the cost follows the highlighted entities, not the screen.
+ * ({@code EntityHighlighter.outlineWidth}). It is part of each entity's own draw: the game draws an outlined entity's model a second time, into its
+ * outline target, in the same frame, with the same render state (place, pose, frame) as the entity itself. For Lumio's entities that second draw is
+ * tested against the depth of the world, pixel by pixel, so the silhouette holds only the pixels where the entity itself is seen; nothing in front of
+ * it is outlined, never through walls. Around those silhouettes the distance of every pixel to the nearest one is found exactly, across and then down
+ * (two passes, as wide as the line and the glow), and a line of the asked width with a soft glow beyond it is laid over the screen, where the world
+ * at the line is not nearer than the entity at its edge. A coarse picture of where silhouettes are, one texel per 8 by 8 pixels, grown by the reach,
+ * lets the two passes stop at once everywhere else, so the cost follows the highlighted entities, not the screen.
+ *
+ * <p>Only an entity the frame extracts asks for the outline (the asking is done where its render state gets its outline color, not where other mods
+ * merely ask whether it glows, as Sodium's culling does for every entity), and the outline is laid only in a frame where the game drew its outline
+ * target anew: a frame without new silhouettes lays nothing, so the outline can never be the last frame's, at the last frame's places.
  */
 public final class HighlightOutlines {
-	/** The widest line and glow, in screen pixels: the reach of the passes. */
-	private static final float MOST_WIDTH = 8f;
-	private static final float MOST_GLOW = 24f;
 	/** Pixels per texel of the coarse picture. */
 	private static final int TILE = 8;
 	/** The line width and glow go to the shaders in tenths and fifths of a pixel, in a quad's red and green. */
@@ -57,21 +55,17 @@ public final class HighlightOutlines {
 	/** How many samplers a pass binds: the snippet's Sampler0 and Sampler1, and the composite's three more. */
 	private static final int PASS_SAMPLERS = 2;
 	private static final int COMPOSITE_SAMPLERS = 5;
-	/**
-	 * An entity with Lumio's outline is drawn into the outline target in a code color, not its own: red its slot (from 1), green and blue a mark. The shader
-	 * finds the slot at the nearest silhouette pixel and reads the entity's color and distance from the table, which the depth test needs (the game draws
-	 * the silhouettes without a depth of their own).
-	 */
-	private static final int MOST_SLOTS = 255;
-	private static final int MARK = 0x137B;
-	/** The entity's distance goes to the table in 32nds of a block, 16 bits. */
-	private static final float DISTANCE_STEPS = 32f;
+	/** The sampler of the world's depth in the silhouette pipelines (declared as "Sampler1" there), beside the snippet's Sampler0 (the model's texture). */
+	private static final String SCENE_DEPTH = "Sampler1";
 	private static final Supplier<String> NAME = () -> "Lumio highlight outlines";
 
 	private static final RenderPipeline COVER = pipeline("highlight_cover", "COVER", false);
 	private static final RenderPipeline GROW = pipeline("highlight_grow", "GROW", false);
 	private static final RenderPipeline ACROSS = pipeline("highlight_across", "ACROSS", false);
 	private static final RenderPipeline COMPOSITE = pipeline("highlight_composite", "COMPOSITE", true);
+	/** The game's outline pipelines with the depth test of Lumio's silhouettes: in place of the game's own while its outline is Lumio's. */
+	private static final RenderPipeline SILHOUETTE_CULL = silhouette("highlight_silhouette_cull", true);
+	private static final RenderPipeline SILHOUETTE_NO_CULL = silhouette("highlight_silhouette_no_cull", false);
 
 	private static final TextureTarget[] targets = new TextureTarget[3];
 	private static final int COVER_TARGET = 0;
@@ -79,14 +73,16 @@ public final class HighlightOutlines {
 	private static final int ACROSS_TARGET = 2;
 	private static final Int2ObjectOpenHashMap<GpuBuffer> quads = new Int2ObjectOpenHashMap<>();
 
-	/** The widest line and glow asked in this frame; a line of 0 means the game's own outline. */
-	private static float width;
-	private static float glow;
-	/** The entities with Lumio's outline in this frame, by slot: their id, their color and how far their nearest point is along the view. */
-	private static final int[] slotIds = new int[MOST_SLOTS];
-	private static final int[] slotColors = new int[MOST_SLOTS];
-	private static final float[] slotNear = new float[MOST_SLOTS];
-	private static int slots;
+	/** This frame: the entities with Lumio's outline, the line and glow asked, whether the game drew its silhouettes anew. */
+	private static final HighlightFrame frame = new HighlightFrame();
+	/**
+	 * Whether Lumio's outline can be drawn at all in this frame (its pipelines compiled): asked the first time a frame needs it (an entity that asks
+	 * for the outline glows), never while nothing does, so nothing is compiled before the game loaded its shaders; then read for every entity.
+	 */
+	private static boolean usable;
+	private static boolean usableKnown;
+	/** Whether the pipeline of the outline draw being made was put in place of the game's. */
+	private static boolean swapped;
 	private static ParameterTexture table;
 
 	private HighlightOutlines() {
@@ -110,60 +106,88 @@ public final class HighlightOutlines {
 				.build());
 	}
 
-	/** A new frame: nothing asked yet. */
+	/** The game's outline pipeline (its snippet, its vertex shader, its targets) with a fragment shader that leaves out Lumio's pixels behind the world. */
+	private static RenderPipeline silhouette(String name, boolean cull) {
+		return ModPipelines.register(
+			RenderPipeline.builder(RenderPipelines.OUTLINE_SNIPPET)
+				.withLocation(Lumio.id("pipeline/" + name))
+				.withFragmentShader(Lumio.id("core/highlight_silhouette"))
+				.withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler1").build())
+				.withCull(cull)
+				.build());
+	}
+
+	/** A new frame: nothing asked yet, no silhouettes drawn yet. */
 	public static void newFrame() {
-		width = 0f;
-		glow = 0f;
-		slots = 0;
+		frame.reset();
+		usableKnown = false;
 	}
 
 	/**
-	 * @return the color to draw an entity with Lumio's outline into the outline target: the code of its slot in this frame's table, which keeps its own
-	 *         color and its distance; its own color when the table is full
+	 * @return whether Lumio's outline can be drawn in this frame. While it cannot (a pipeline did not compile), an entity that asks for it is not outlined
+	 *         at all: the game's own glow would show it through walls
 	 */
-	public static int code(Entity entity, int color) {
-		int id = entity.getId();
-		for (int i = 0; i < slots; i++) {
-			if (slotIds[i] == id) {
-				slotColors[i] = color;
-				return (i + 1) << 16 | MARK;
-			}
+	public static boolean usable() {
+		if (!usableKnown) {
+			usableKnown = true;
+			usable = ModPipelines.usable(COVER) && ModPipelines.usable(GROW) && ModPipelines.usable(ACROSS) && ModPipelines.usable(COMPOSITE)
+				&& ModPipelines.usable(SILHOUETTE_CULL) && ModPipelines.usable(SILHOUETTE_NO_CULL);
 		}
-		if (slots == MOST_SLOTS) {
-			return color;
-		}
-		slotIds[slots] = id;
-		slotColors[slots] = color;
-		slotNear[slots] = nearAlongView(entity.getBoundingBox());
-		return ++slots << 16 | MARK;
+		return usable;
 	}
 
-	/** @return how far the nearest corner of the box is along the camera's view, 0 when the camera is in it or past it */
-	private static float nearAlongView(AABB box) {
-		Camera camera = Minecraft.getInstance().gameRenderer.mainCamera();
-		Vec3 eye = camera.position();
-		Vector3fc forward = camera.forwardVector();
-		double near = Double.MAX_VALUE;
-		for (int corner = 0; corner < 8; corner++) {
-			double x = ((corner & 1) == 0 ? box.minX : box.maxX) - eye.x;
-			double y = ((corner & 2) == 0 ? box.minY : box.maxY) - eye.y;
-			double z = ((corner & 4) == 0 ? box.minZ : box.maxZ) - eye.z;
-			near = Math.min(near, x * forward.x() + y * forward.y() + z * forward.z());
-		}
-		return (float) Math.max(0.0, near);
+	/**
+	 * The game gives an entity it extracts for this frame its outline color: with Lumio's outline, the code of its slot in this frame's table, which
+	 * keeps its own color; and the line and glow it asks for (the widest asked are kept).
+	 *
+	 * @return the color to draw the entity with into the outline target; its own color when the table is full
+	 */
+	public static int code(Entity entity, int color, float lineWidth, float glowWidth) {
+		return frame.code(entity.getId(), color, lineWidth, glowWidth);
 	}
 
-	/** An entity that glows in this frame asks for Lumio's outline; the widest line and glow asked are kept. */
-	public static void ask(float lineWidth, float glowWidth) {
-		if (lineWidth > 0f) {
-			width = Math.max(width, Math.min(lineWidth, MOST_WIDTH));
-			glow = Math.max(glow, Mth.clamp(glowWidth, 0f, MOST_GLOW));
-		}
-	}
-
-	/** @return whether this frame's outlines are Lumio's: asked for, and all of its pipelines usable */
+	/** @return whether this frame's outlines are Lumio's: asked for by an entity the frame extracted, and all of its pipelines usable */
 	public static boolean active() {
-		return width > 0f && ModPipelines.usable(COVER) && ModPipelines.usable(GROW) && ModPipelines.usable(ACROSS) && ModPipelines.usable(COMPOSITE);
+		return frame.asked() && usable();
+	}
+
+	/** The game is about to draw its outline target: whether it draws silhouettes into it anew in this frame. */
+	public static void silhouettes(boolean drawn) {
+		frame.silhouettes(drawn);
+	}
+
+	/** @return whether Lumio lays its outline over the screen in this frame: asked for, and the game drew this frame's silhouettes */
+	public static boolean drawsThisFrame() {
+		return frame.lays() && usable();
+	}
+
+	/**
+	 * @return the pipeline to draw a part of the outline target with: in a frame with Lumio's outline, the game's outline pipelines become the ones that
+	 *         test Lumio's silhouettes against the world's depth; any other pipeline stays
+	 */
+	public static RenderPipeline silhouettePipeline(RenderPipeline pipeline) {
+		swapped = false;
+		if (!active()) {
+			return pipeline;
+		}
+		if (pipeline == RenderPipelines.OUTLINE_CULL) {
+			swapped = true;
+			return SILHOUETTE_CULL;
+		}
+		if (pipeline == RenderPipelines.OUTLINE_NO_CULL) {
+			swapped = true;
+			return SILHOUETTE_NO_CULL;
+		}
+		return pipeline;
+	}
+
+	/** Just before the draw: a silhouette pipeline put in place of the game's reads the world's depth, which is complete by now. */
+	public static void beforeSilhouetteDraw(RenderPass pass) {
+		if (swapped) {
+			swapped = false;
+			pass.bindTexture(SCENE_DEPTH, Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTextureView(),
+				RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+		}
 	}
 
 	/** Lays the outlines of the silhouettes in the game's outline target over the screen. */
@@ -178,6 +202,8 @@ public final class HighlightOutlines {
 
 	private static void drawPasses(RenderTarget outline, RenderTarget main) {
 		ensureTargets(main);
+		float width = frame.width();
+		float glow = frame.glow();
 		int reach = (int) Math.ceil(width + glow) + 1;
 		int growTiles = (reach + TILE - 1) / TILE;
 		CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
@@ -212,16 +238,14 @@ public final class HighlightOutlines {
 		}
 	}
 
-	/** Each slot's color in one texel and its distance in the next. */
+	/** Each slot's color, one texel each. */
 	private static void writeTable() {
 		if (table == null) {
-			table = new ParameterTexture("highlight_table", 2 * MOST_SLOTS);
+			table = new ParameterTexture("highlight_table", HighlightFrame.MOST_SLOTS);
 		}
-		for (int i = 0; i < slots; i++) {
-			int color = slotColors[i];
-			int near = Math.min(0xFFFF, Math.round(slotNear[i] * DISTANCE_STEPS));
-			table.set(2 * i, color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255);
-			table.set(2 * i + 1, near & 0xFF, near >> 8, 0, 255);
+		for (int i = 0; i < frame.slots(); i++) {
+			int color = frame.color(i);
+			table.set(i, color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, 255);
 		}
 		table.upload();
 	}

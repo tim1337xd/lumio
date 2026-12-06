@@ -159,6 +159,20 @@ final class CutoutStack {
 		return in(index, at, timing) * (1f - gone(index, at, timing));
 	}
 
+	/**
+	 * @param previous how far its line has been sung, from 0 (being sung) to 1
+	 * @return how far a piece is there at a time, from 0 to 1: its way in and out, and in a line already sung whole as long as it has not gone, so its last
+	 *         words are never left half come in. One that never comes (its row was sung before the column started, as after a cut of the cinematic camera) is
+	 *         never there: it has no place of its own, and once shown again it lay over the column's first row
+	 */
+	static float light(int index, long at, Timing timing, float previous) {
+		float shown = shown(index, at, timing);
+		if (timing.appear()[index] == Long.MAX_VALUE) {
+			return 0f;
+		}
+		return previous <= 0f ? shown : shown + (1f - gone(index, at, timing) - shown) * previous;
+	}
+
 	/** @return how much of its strength a piece keeps at a time, from 1 (the newest) down to {@link #OLDEST} as newer groups come */
 	static float rest(List<CutoutWords.Piece> pieces, int index, long at) {
 		CutoutWords.Piece piece = pieces.get(index);

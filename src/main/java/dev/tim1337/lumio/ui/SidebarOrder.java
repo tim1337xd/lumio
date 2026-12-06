@@ -67,7 +67,7 @@ final class SidebarOrder {
 		return id.equals(DEBUG) ? FIRST_ADDONS.size() + 1 : FIRST_ADDONS.size();
 	}
 
-	/** @return whether a page shows the "DEV" tag instead of a count: the private debug add-on's page */
+	/** @return whether a page shows the "DEV" tag instead of a count: a debug tool's page */
 	static boolean devPage(String id) {
 		return id.equals(DEBUG);
 	}

@@ -13,9 +13,10 @@ import net.minecraft.util.Mth;
 /**
  * The music card of the main menu: under Options and Quit in the left column, as wide as the menu, so everything is in one column and the right
  * side stays free for the scene. The cover, the title and artist, and previous, pause and next, always visible; the thin line at its bottom edge
- * is the song's progress. While nothing plays the card is not there and the column ends at Quit: it fades out two seconds after the music
- * stopped and fades in with it. A new song's title and artist cross-fade with the old ones; while paused the card is dimmer and shows play.
- * Sizes are in the main menu's layout units, the
+ * is the song's progress. While nothing
+ * plays, or with the main menu's "Song card" off, the card is not there and the column ends at Quit: it fades out two seconds after the music
+ * stopped (at once when switched off) and fades in with it. A new song's
+ * title and artist cross-fade with the old ones; while paused the card is dimmer and shows play. Sizes are in the main menu's layout units, the
  * pixels of its mockup.
  */
 public final class MenuMusicCard {
@@ -76,16 +77,20 @@ public final class MenuMusicCard {
 	private final Spring pausedLight = Spring.smooth(Spring.DEFAULT);
 
 	/**
+	 * @param switchedOn   whether the main menu's "Song card" is on
 	 * @param hasMusic     whether a song is there now
 	 * @param sinceMusic   how long none has been there, in seconds
-	 * @return whether the card is wanted: with a song, and for a moment after the last one
+	 * @return whether the card is wanted: while switched on, with a song, and for a moment after the last one
 	 */
-	static boolean wanted(boolean hasMusic, float sinceMusic) {
-		return hasMusic || sinceMusic < HIDE_DELAY_SECONDS;
+	static boolean wanted(boolean switchedOn, boolean hasMusic, float sinceMusic) {
+		return switchedOn && (hasMusic || sinceMusic < HIDE_DELAY_SECONDS);
 	}
 
-	/** Draws the card with its top left corner at a point, fading with the menu's entrance. */
-	public void draw(Ui ui, float left, float top, float cardWidth, int mouseX, int mouseY, float fade) {
+	/**
+	 * Draws the card with its top left corner at a point, fading with the menu's entrance; switched off, it
+	 * fades out and takes no clicks.
+	 */
+	public void draw(Ui ui, float left, float top, float cardWidth, boolean switchedOn, int mouseX, int mouseY, float fade) {
 		long now = System.nanoTime();
 		float seconds = lastFrame == 0L ? 0f : Math.min(0.1f, (now - lastFrame) / 1_000_000_000f);
 		lastFrame = now;
@@ -98,7 +103,7 @@ public final class MenuMusicCard {
 			changed = showing == null ? 1f : 0f;
 			showing = track;
 		}
-		visible = Mth.clamp(shown.follow(ui, showing != null && wanted(track != null, sinceMusic) ? 1f : 0f), 0f, 1f) * fade;
+		visible = Mth.clamp(shown.follow(ui, showing != null && wanted(switchedOn, track != null, sinceMusic) ? 1f : 0f), 0f, 1f) * fade;
 		if (showing == null || visible <= 0.01f) {
 			if (track == null && visible <= 0.01f) {
 				showing = null;

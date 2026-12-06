@@ -1,11 +1,9 @@
 package dev.tim1337.lumio.ui.setup;
 
 import dev.tim1337.lumio.api.experimental.draw.Radius;
-import dev.tim1337.lumio.ui.Glass;
-import dev.tim1337.lumio.ui.HudStyle;
 import dev.tim1337.lumio.ui.Palette;
 import dev.tim1337.lumio.ui.Ui;
-import dev.tim1337.lumio.ui.UiGlow;
+import dev.tim1337.lumio.ui.WindowFrame;
 
 import net.minecraft.client.Minecraft;
 
@@ -58,12 +56,7 @@ final class WelcomeCard {
 		int x = (screenWidth - WIDTH) / 2;
 		int y = (screenHeight - HEIGHT) / 2;
 		float alpha = Ui.alpha();
-		if (palette.glass()) {
-			Glass.body(ui, x, y, WIDTH, HEIGHT, Radius.XXL + 4, alpha, true, UiGlow.Target.MENU);
-			Glass.edges(ui, x, y, WIDTH, HEIGHT, Radius.XXL + 4, alpha, true, UiGlow.Target.MENU);
-		} else {
-			HudStyle.panel(ui, x, y, WIDTH, HEIGHT, Radius.XXL + 4, HudStyle.opacity() * alpha, UiGlow.Target.MENU, alpha);
-		}
+		WindowFrame.surface(ui, x, y, WIDTH, HEIGHT, Radius.XXL + 4, alpha);
 		Ui.setAlpha(alpha);
 		float middle = x + WIDTH / 2f;
 		int top = y + PAD;

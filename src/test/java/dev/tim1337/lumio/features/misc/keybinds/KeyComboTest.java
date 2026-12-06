@@ -22,6 +22,10 @@ class KeyComboTest {
 	private static final String F3 = "key.keyboard.f3";
 	private static final String ONE = "key.keyboard.1";
 	private static final String MOUSE_4 = "key.mouse.4";
+	private static final String MOUSE_5 = "key.mouse.5";
+	private static final String MIDDLE = "key.mouse.middle";
+	private static final String LEFT_CLICK = "key.mouse.left";
+	private static final String RIGHT_CLICK = "key.mouse.right";
 	private static final String E = "key.keyboard.e";
 	private static final String LEFT_CONTROL = "key.keyboard.left.control";
 	private static final String RIGHT_CONTROL = "key.keyboard.right.control";
@@ -166,5 +170,72 @@ class KeyComboTest {
 		KeyCombo f3H = KeySetting.debugCombo(F3, H);
 		assertFalse(KeyCombo.of(H).sameAs(f3H), "a plain H is no conflict with F3 + H");
 		assertTrue(new KeyCombo(List.of(F3), H).sameAs(f3H), "F3 + H is");
+	}
+
+	@Test
+	void mouseButtonsAreReadAndNamed() {
+		assertEquals(4, KeyCombo.mouseButton(MOUSE_4));
+		assertEquals(3, KeyCombo.mouseButton(MIDDLE));
+		assertEquals(1, KeyCombo.mouseButton(LEFT_CLICK));
+		assertEquals(2, KeyCombo.mouseButton(RIGHT_CLICK));
+		assertEquals(12, KeyCombo.mouseButton("key.mouse.12"));
+		assertEquals(0, KeyCombo.mouseButton("key.keyboard.4"), "a key is no mouse button");
+		assertEquals(0, KeyCombo.mouseButton("key.mouse."));
+		assertEquals(0, KeyCombo.mouseButton("key.mouse.x4"));
+		assertEquals(0, KeyCombo.mouseButton("key.mouse.12345678901"), "a number too long for a button");
+		assertEquals(0, KeyCombo.mouseButton(null));
+
+		assertEquals("Mouse 4", KeyCombo.mouseName(MOUSE_4));
+		assertEquals("Mouse 5", KeyCombo.mouseName(MOUSE_5));
+		assertEquals("Mouse 8", KeyCombo.mouseName("key.mouse.8"));
+		assertEquals("Middle click", KeyCombo.mouseName(MIDDLE));
+		assertNull(KeyCombo.mouseName(E));
+		assertEquals("Mouse 4", KeyCombos.keyName(MOUSE_4));
+		assertEquals("Ctrl + Mouse 5", new KeyCombo(List.of(KeyCombo.CONTROL), MOUSE_5).shown(KeyCombos::keyName));
+		assertEquals("Shift + Middle click", KeyCombo.pressed(List.of("key.keyboard.right.shift", MIDDLE)).shown(KeyCombos::keyName));
+	}
+
+	@Test
+	void leftAndRightClickAreNeverBound() {
+		assertFalse(KeyCombo.bindable(LEFT_CLICK));
+		assertFalse(KeyCombo.bindable(RIGHT_CLICK));
+		assertTrue(KeyCombo.bindable(MIDDLE));
+		assertTrue(KeyCombo.bindable(MOUSE_4));
+		assertTrue(KeyCombo.bindable(E));
+
+		KeyCapture capture = new KeyCapture();
+		assertEquals(KeyCapture.Result.PENDING, capture.down(RIGHT_CLICK));
+		assertEquals(KeyCapture.Result.PENDING, capture.up(RIGHT_CLICK), "a right click changes nothing");
+		assertFalse(capture.soFar().bound());
+		// Ctrl + Mouse 4, the left click in between left out
+		capture.down(LEFT_CONTROL);
+		capture.down(LEFT_CLICK);
+		capture.down(MOUSE_4);
+		assertEquals(KeyCapture.Result.DONE, capture.up(MOUSE_4));
+		assertEquals(new KeyCombo(List.of(KeyCombo.CONTROL), MOUSE_4), capture.combo());
+		// the middle button alone
+		KeyCapture middle = new KeyCapture();
+		middle.down(MIDDLE);
+		assertEquals(KeyCapture.Result.DONE, middle.up(MIDDLE));
+		assertEquals(KeyCombo.of(MIDDLE), middle.combo());
+	}
+
+	@Test
+	void mouseBindsAreKeptLikeKeys() {
+		// a single button: the game keeps it in its options by its own name, Lumio's file keeps nothing
+		assertEquals(MOUSE_4, KeyCombos.ownKey(KeyCombo.of(MOUSE_4)));
+		String name = "key.lumio.test_mouse";
+		KeyCombos.remember(name, KeyCombo.of(MOUSE_4));
+		assertNull(KeyCombos.kept(name));
+		// with a modifier: the button is the game's key, the modifier is kept in Lumio's file and comes back
+		KeyCombo combo = new KeyCombo(List.of(KeyCombo.ALT), MOUSE_5);
+		assertEquals(MOUSE_5, KeyCombos.ownKey(combo));
+		KeyCombos.remember(name, combo);
+		JsonObject saved = KeyCombos.write();
+		KeyCombos.read(new JsonObject());
+		KeyCombos.read(saved);
+		assertEquals(combo, KeyCombos.kept(name));
+		assertEquals(combo, KeyCombo.fromJson(combo.toJson()));
+		KeyCombos.read(new JsonObject());
 	}
 }

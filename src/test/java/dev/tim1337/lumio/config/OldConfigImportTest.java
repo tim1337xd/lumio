@@ -36,7 +36,7 @@ class OldConfigImportTest {
 	}
 
 	private static boolean load(String config) {
-		return FeatureManager.apply(config, ConfigPart.all(), feature -> true, false);
+		return SharedConfig.apply(config, ConfigPart.all(), feature -> true, false);
 	}
 
 	@Test

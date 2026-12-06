@@ -82,7 +82,8 @@ public abstract class ListDropdownControl extends Control {
 			ui.rounded(x, y, width, height, Radius.SM, Ui.withOpacity(ui.palette.hover(), h));
 			ui.ring(x, y, width, height, Radius.SM, 1, Ui.withOpacity(ui.accent, 0.6f * h));
 		}
-		String name = name(selectedIndex());
+		// -1 for a choice between the listed ones (a size between the steps)
+		String name = selectedIndex() < 0 ? "" : name(selectedIndex());
 		String shown = ui.fit(name, width - TEXT_LEFT - ARROW_ROOM);
 		ui.textMiddle(shown, x + TEXT_LEFT, y + height / 2, ui.palette.text());
 		if (hovered && !open && !shown.equals(name)) {
@@ -112,20 +113,7 @@ public abstract class ListDropdownControl extends Control {
 		place.place(ui, y, height, listHeight());
 		int listY = place.top;
 		int listH = place.height;
-		float grown = unfold.follow(ui, 1f);
-		var pose = ui.graphics.pose();
-		pose.pushMatrix();
-		// the list grows from the button edge it is attached to, at its right end, so its origin is clear: downwards from below the button, or
-		// upwards from above it when there is no room below
-		float scaleX = 0.9f + 0.1f * grown;
-		float scaleY = 0.5f + 0.5f * grown;
-		float originY = listY > y ? listY : listY + listH;
-		pose.translate(listX + listWidth, originY);
-		pose.scale(scaleX, scaleY);
-		pose.translate(-(listX + listWidth), -originY);
-		ui.shadow(listX, listY, listWidth, listH, Radius.MD, 8, 0.45f * Math.min(1f, grown));
-		ui.rounded(listX, listY, listWidth, listH, Radius.MD, ui.palette.popup());
-		ui.ring(listX, listY, listWidth, listH, Radius.MD, 1, ui.palette.popupBorder());
+		place.pushSurface(ui, PopupPlace.Surface.LIST, y, listX, listWidth, unfold.follow(ui, 1f));
 
 		int selected = selectedIndex();
 		ui.graphics.enableScissor(listX, listY + 2, listX + listWidth, listY + listH - 2);
@@ -147,7 +135,7 @@ public abstract class ListDropdownControl extends Control {
 			}
 		}
 		ui.graphics.disableScissor();
-		pose.popMatrix();
+		ui.graphics.pose().popMatrix();
 	}
 
 	@Override

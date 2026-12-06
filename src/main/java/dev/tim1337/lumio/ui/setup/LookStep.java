@@ -36,7 +36,11 @@ final class LookStep implements SetupStep {
 	private static final int PRESET_RADIO = 12;
 	private static final int PRESET_GAP = 8;
 
-	private record Row(Setting<?> setting, Control control) {
+	/** A row of the card: its setting, its control, and the name it shows (the setting's own, or one that says more here). */
+	private record Row(Setting<?> setting, Control control, String label) {
+		Row(Setting<?> setting, Control control) {
+			this(setting, control, setting.labelText());
+		}
 	}
 
 	private final SetupScreen screen;
@@ -48,15 +52,23 @@ final class LookStep implements SetupStep {
 	LookStep(SetupScreen screen) {
 		this.screen = screen;
 		List<Setting<?>> settings = ModFeatures.MENU.setupRows();
-		theme = new Row(settings.getFirst(), settings.getFirst().createControl(LookStep::lookChanged));
+		theme = new Row(settings.getFirst(), settings.getFirst().createControl(this::lookChanged));
 		for (Setting<?> setting : settings.subList(1, settings.size())) {
-			rows.add(new Row(setting, setting.createControl(LookStep::lookChanged)));
+			rows.add(new Row(setting, setting.createControl(this::lookChanged)));
 		}
+		// the HUD's own theme, as on the HUD page: like the menu, or one of its own such as Plain (text only over the game); it changes nothing else
+		Setting<?> hud = ModFeatures.MENU.hudThemeSetting();
+		rows.add(1, new Row(hud, hud.createControl(FeatureManager::saveSoon), "HUD theme"));
 	}
 
-	/** What is picked here is the look of everything: what follows the menu's color does so again. */
-	private static void lookChanged() {
-		MenuFeature.hudFollowsMenu();
+	/**
+	 * What is picked here is the look of everything: on the very first start, what follows the menu's color does so again. Run again, the colors a
+	 * player chose stay as they are.
+	 */
+	private void lookChanged() {
+		if (screen.firstStart) {
+			MenuFeature.hudFollowsMenu();
+		}
 		FeatureManager.saveSoon();
 	}
 
@@ -68,7 +80,7 @@ final class LookStep implements SetupStep {
 	@Override
 	public void draw(SetupKit kit, int x, int y, int width, int height, boolean wide) {
 		int left = wide ? Math.round((width - GAP) * LEFT_SHARE) : width;
-		int top = kit.heading("Choose your look", "Menus, panels and the HUD follow it. It changes right away, even this window.", x, y, left);
+		int top = kit.heading("Choose your look", "The menus follow it, and the HUD too unless you give it a theme of its own. It changes right away.", x, y, left);
 		top += SECTION_GAP;
 		kit.label("START FROM A PRESET", x, top);
 		top += LABEL_GAP;
@@ -136,7 +148,7 @@ final class LookStep implements SetupStep {
 				continue;
 			}
 			Control control = row.control();
-			String label = row.setting().labelText();
+			String label = row.label();
 			int controlWidth = control.inlineWidth(ui, inner - ui.width(label) - CARD_PAD);
 			control.place(ui, x + width - CARD_PAD - controlWidth, rowY, controlWidth);
 			control.place(ui, x + width - CARD_PAD - controlWidth, rowY + (ROW_HEIGHT - control.height()) / 2, controlWidth);

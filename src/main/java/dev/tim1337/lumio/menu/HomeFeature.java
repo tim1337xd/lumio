@@ -15,8 +15,9 @@ import java.util.List;
  * {@link dev.tim1337.lumio.ui.controls.HomeControl}). The prebuilt looks are on the configs page. It has no settings of its own.
  */
 public class HomeFeature extends Feature {
-	/** What is new, next to the title as in the mockup; the HUD editor is in the sidebar. */
+	/** GitHub (MenuLinksHome.png, 2026-12-04; the Discord button went again on 2026-12-05), then after a thin line What is new in its corner; the HUD editor is in the sidebar. */
 	private static final List<HeaderButton> HEADER_BUTTONS = List.of(
+		new HeaderButton(HomeLinks.GITHUB.title(), HomeLinks.GITHUB.icon(), true, HomeLinks.GITHUB::ask),
 		new HeaderButton("What is new", false, () -> {
 			Minecraft client = Minecraft.getInstance();
 			client.setScreenAndShow(new WhatsNewScreen(client.gui.screen()));

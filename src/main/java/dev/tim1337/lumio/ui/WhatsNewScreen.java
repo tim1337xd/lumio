@@ -11,11 +11,13 @@ import dev.tim1337.lumio.api.Changelog.Release;
 import dev.tim1337.lumio.api.experimental.draw.Radius;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
 import dev.tim1337.lumio.api.experimental.draw.TextScale;
-import dev.tim1337.lumio.api.experimental.motion.Spring;
+import dev.tim1337.lumio.api.experimental.ui.ResetNumbers;
+import dev.tim1337.lumio.api.experimental.ui.WhatsNewNotes;
 import dev.tim1337.lumio.api.experimental.util.Logs;
 import dev.tim1337.lumio.api.experimental.util.ScreenInput;
 import dev.tim1337.lumio.config.Feature;
 import dev.tim1337.lumio.config.FeatureManager;
+import dev.tim1337.lumio.menu.ResetNumbersPage;
 import dev.tim1337.lumio.update.Updates;
 
 import net.fabricmc.loader.api.FabricLoader;
@@ -34,7 +36,11 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * "What is new" (mockup WhatsNew in the design folder, without its pictures): a tab per mod with a changelog (Lumio first, no tab row with Lumio alone), the released versions
@@ -57,8 +63,8 @@ public class WhatsNewScreen extends Screen {
 	private static final int GROUP_HEAD = 22;
 	private static final int ENTRY_LINE = 12;
 	private static final int ENTRY_PAD = 9;
-	/** An entry wraps to two lines at most. */
-	private static final int ENTRY_LINES = 2;
+	/** An entry, and a note, takes as many lines as its text needs: none is cut. */
+	private static final int ALL_LINES = Integer.MAX_VALUE;
 	private static final int OPEN_WIDTH = 50;
 	private static final int BUTTON_HEIGHT = 24;
 	private static final int DONE_WIDTH = 72;
@@ -68,6 +74,8 @@ public class WhatsNewScreen extends Screen {
 	private static final String[] GROUP_LABELS = {"ADDED", "CHANGED", "FIXED"};
 	private static final String ADDON_PREFIX = "Lumio: ";
 	private static final String NOTE = "A dot on Home marks something new";
+	/** A mod's note for this player: the room around its lines. */
+	private static final int NOTE_PAD = 8;
 
 	/** The mods' files, read once. */
 	private static List<WhatsNew.Mod> mods;
@@ -75,10 +83,7 @@ public class WhatsNewScreen extends Screen {
 	private final Screen parent;
 	private final WhatsNew model;
 	private final List<String> tabs;
-	private final Spring open = Spring.bouncy(Spring.GENTLE);
-	private final Spring close = Spring.smooth(Spring.DEFAULT);
-	private boolean closing;
-	private long last = System.nanoTime();
+	private final WindowFrame frame = new WindowFrame();
 	private int tab;
 	private int picked;
 	private float listScroll;
@@ -91,21 +96,39 @@ public class WhatsNewScreen extends Screen {
 	private int[] tabWidths = new int[0];
 	private final List<int[]> openBoxes = new ArrayList<>();
 	private final List<Feature> openTargets = new ArrayList<>();
+	/** The notes waiting when the window opened, by mod id: they stay for this look, and are gone from the next one. */
+	private final Map<String, WhatsNewNotes.Note> notes = new HashMap<>();
+	private final Set<String> shownNotes = new HashSet<>();
+	/** Reset numbers when a note leads there and it has a button at its end: it opens with that button in view. */
+	private Feature resetAllTarget;
+
+	/** An entry's or a note's text as the last frame laid it out: the room it had and its lines, which hold all of it. */
+	public record Laid(String text, int room, List<String> lines, boolean note) {
+	}
+
+	private final List<Laid> laid = new ArrayList<>();
 
 	public WhatsNewScreen(Screen parent) {
 		super(Component.literal("What is new"));
 		this.parent = parent;
-		this.model = new WhatsNew(mods(), WhatsNew.readSeen(ModFeatures.MENU.whatsNewSeen()), Updates.releaseBuild());
+		for (WhatsNew.Mod mod : mods()) {
+			WhatsNewNotes.Note note = WhatsNewNotes.of(mod.id());
+			if (note != null) {
+				notes.put(mod.id(), note);
+			}
+		}
+		this.model = new WhatsNew(mods(), WhatsNew.readSeen(ModFeatures.MENU.whatsNewSeen()), Updates.releaseBuild(), notes.keySet());
 		this.tabs = model.tabs();
-		// opened by the player only (Home, its dot), always on Lumio; from now on everything counts as seen, so the dot goes, while an add-on's
-		// tab keeps its dot for this look
-		pickTab(0);
+		// opened by the player only (Home, its dot), on Lumio, or on the tab of a mod's note for this player while one waits; from now on
+		// everything counts as seen, so the dot goes, while an add-on's tab keeps its dot for this look
+		pickTab(model.openTab());
 		ModFeatures.MENU.whatsNewSeen(WhatsNew.writeSeen(model.allSeen()));
 		unseenFor = null;
 	}
 
-	/** The saved seen versions the answer of {@link #unseen} was worked out for. */
+	/** The saved seen versions and the notes' state the answer of {@link #unseen} was worked out for. */
 	private static String unseenFor;
+	private static int unseenNotes = -1;
 	private static boolean unseen;
 
 	/**
@@ -114,9 +137,16 @@ public class WhatsNewScreen extends Screen {
 	 */
 	public static boolean unseen() {
 		String saved = ModFeatures.MENU.whatsNewSeen();
-		if (!saved.equals(unseenFor)) {
+		if (!saved.equals(unseenFor) || unseenNotes != WhatsNewNotes.changes()) {
 			unseenFor = saved;
-			unseen = new WhatsNew(mods(), WhatsNew.readSeen(saved), Updates.releaseBuild()).changedTab() != null;
+			unseenNotes = WhatsNewNotes.changes();
+			Set<String> noted = new HashSet<>();
+			for (WhatsNew.Mod mod : mods()) {
+				if (WhatsNewNotes.of(mod.id()) != null) {
+					noted.add(mod.id());
+				}
+			}
+			unseen = new WhatsNew(mods(), WhatsNew.readSeen(saved), Updates.releaseBuild(), noted).changedTab() != null;
 		}
 		return unseen;
 	}
@@ -198,10 +228,7 @@ public class WhatsNewScreen extends Screen {
 
 	@Override
 	public void onClose() {
-		if (!closing) {
-			closing = true;
-			UiSounds.play(UiSounds.Cue.CLOSE);
-			}
+		frame.close();
 	}
 
 	@Override
@@ -212,18 +239,14 @@ public class WhatsNewScreen extends Screen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		long now = System.nanoTime();
-		float dt = Math.min(0.1f, (now - last) / 1_000_000_000f);
-		last = now;
+		float dt = frame.frameSeconds();
 		Ui.setZoom(1f);
 		Ui ui = new Ui(graphics, font, HudStyle.palette(), ModFeatures.MENU.accentArgb(), dt, true);
-		float grown = open.follow(ui, 1f);
-		float gone = close.follow(ui, closing ? 1f : 0f);
-		if (closing && gone > 0.97f) {
+		if (frame.closed(ui)) {
 			minecraft.gui.setScreen(parent);
 			return;
 		}
-		float fade = Mth.clamp(Math.min(grown, 1f - gone), 0f, 1f);
+		float fade = frame.fade();
 		float ease = 1f - (float) Math.exp(-dt * SCROLL_RATE);
 		listScroll += (listTarget - listScroll) * ease;
 		detailScroll += (detailTarget - detailScroll) * ease;
@@ -232,18 +255,8 @@ public class WhatsNewScreen extends Screen {
 		int y = top();
 		int w = boxWidth();
 		int h = boxHeight();
-		var pose = graphics.pose();
-		pose.pushMatrix();
-		float scale = 0.92f + 0.08f * Math.min(grown, 1.04f) - 0.06f * gone;
-		pose.translate(x + w / 2f, y + h / 2f);
-		pose.scale(scale, scale);
-		pose.translate(-(x + w / 2f), -(y + h / 2f));
-		if (HudStyle.palette().glass()) {
-			Glass.body(ui, x, y, w, h, Radius.XXL, fade, true, UiGlow.Target.MENU);
-			Glass.edges(ui, x, y, w, h, Radius.XXL, fade, true, UiGlow.Target.MENU);
-		} else {
-			HudStyle.panel(ui, x, y, w, h, Radius.XXL, HudStyle.opacity() * fade, UiGlow.Target.MENU, fade);
-		}
+		frame.push(graphics, x, y, w, h);
+		WindowFrame.surface(ui, x, y, w, h, Radius.XXL, fade);
 		Ui.setAlpha(fade);
 		ui.textAtScaledBold("What is new", x + PAD, y + 18, TextScale.TITLE, HudStyle.text());
 		drawTabs(ui, mouseX, mouseY);
@@ -256,7 +269,7 @@ public class WhatsNewScreen extends Screen {
 		}
 		drawFooter(ui, mouseX, mouseY);
 		Ui.setAlpha(1f);
-		pose.popMatrix();
+		graphics.pose().popMatrix();
 	}
 
 	/** The tabs at the top right, as a segmented control; a dot on a tab with something new. */
@@ -351,7 +364,10 @@ public class WhatsNewScreen extends Screen {
 		ui.textAtScaledBold("NEW", x + 4, middleY - 3.5f, TextScale.SMALL, 0xFFFFFFFF);
 	}
 
-	/** The picked version on the right: its title, then Added, Changed and Fixed, each entry on one or two lines, with "Open ›" for a link. */
+	/**
+	 * The picked version on the right: its title, then Added, Changed and Fixed, each entry on the lines it needs, with "Open ›" for a link centred
+	 * beside them.
+	 */
 	private void drawDetail(Ui ui, GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		WhatsNew.Item item = items.get(Mth.clamp(picked, 0, items.size() - 1));
 		Release release = item.release();
@@ -361,6 +377,7 @@ public class WhatsNewScreen extends Screen {
 		int bottom = bodyBottom() - 8;
 		openBoxes.clear();
 		openTargets.clear();
+		laid.clear();
 		graphics.enableScissor(x - 2, top, right + 4, bottom);
 		int y = top - Math.round(detailScroll);
 		String title = WhatsNew.versionShown(release.version());
@@ -368,6 +385,10 @@ public class WhatsNewScreen extends Screen {
 		String about = item.mod().name() + (release.inDevelopment() ? "" : " · " + WhatsNew.dateShown(release.date()));
 		ui.text(about, x + Math.round(ui.boldWidthScaled(title, TextScale.HEADING)) + 8, y + 5, HudStyle.secondary());
 		y += 28;
+		WhatsNewNotes.Note note = picked == 0 ? notes.get(item.mod().id()) : null;
+		if (note != null) {
+			y = drawNote(ui, note, item.mod().id(), x, right, y, top, bottom, mouseX, mouseY);
+		}
 		int[] colors = {SystemColors.GREEN, SystemColors.BLUE, SystemColors.ORANGE};
 		for (Kind kind : Kind.values()) {
 			List<Entry> entries = release.of(kind);
@@ -381,7 +402,8 @@ public class WhatsNewScreen extends Screen {
 			for (Entry entry : entries) {
 				Feature target = entry.link() == null ? null : featureOf(entry.link());
 				int textRoom = right - x - (target != null ? OPEN_WIDTH + 8 : 0);
-				List<String> lines = ui.wrap(entry.text(), textRoom, ENTRY_LINES);
+				List<String> lines = ui.wrap(entry.text(), textRoom, ALL_LINES);
+				laid.add(new Laid(entry.text(), textRoom, lines, false));
 				int rowHeight = lines.size() * ENTRY_LINE + 2 * ENTRY_PAD - 4;
 				int lineY = y + ENTRY_PAD - 2;
 				for (String line : lines) {
@@ -405,6 +427,48 @@ public class WhatsNewScreen extends Screen {
 		graphics.disableScissor();
 		int length = y + Math.round(detailScroll) - top;
 		detailTarget = Mth.clamp(detailTarget, 0f, Math.max(0, length - (bottom - top)));
+	}
+
+	/**
+	 * A mod's note for this player, above the newest version's groups: a tinted box with its text and, where it leads somewhere, "Open ›". Drawn once,
+	 * it counts as seen.
+	 *
+	 * @return where the groups start under it
+	 */
+	private int drawNote(Ui ui, WhatsNewNotes.Note note, String modId, int x, int right, int y, int top, int bottom, int mouseX, int mouseY) {
+		Feature target = note.target() == null ? null : note.target().equals(ResetNumbers.TITLE) ? ResetNumbersPage.view() : featureOf(note.target());
+		int textRoom = right - x - 2 * NOTE_PAD - (target != null ? OPEN_WIDTH + 8 : 0);
+		List<String> lines = ui.wrap(note.text(), textRoom, ALL_LINES);
+		laid.add(new Laid(note.text(), textRoom, lines, true));
+		int height = lines.size() * ENTRY_LINE + 2 * NOTE_PAD - 2;
+		ui.rounded(x, y, right - x, height, Radius.SM, Ui.withOpacity(SystemColors.ORANGE, 0.16f));
+		ui.rounded(x, y, 3, height, Radius.XXS, SystemColors.ORANGE);
+		int lineY = y + NOTE_PAD;
+		for (String line : lines) {
+			ui.text(line, x + NOTE_PAD, lineY, HudStyle.text());
+			lineY += ENTRY_LINE;
+		}
+		if (target == ResetNumbersPage.view() && ResetNumbersPage.resetAllRow() != null) {
+			resetAllTarget = target;
+		}
+		if (target != null) {
+			int boxX = right - NOTE_PAD - OPEN_WIDTH;
+			int boxY = y + height / 2 - 8;
+			boolean over = mouseX >= boxX && mouseX < boxX + OPEN_WIDTH && mouseY >= boxY && mouseY < boxY + 16 && mouseY >= top && mouseY < bottom;
+			ui.rounded(boxX, boxY, OPEN_WIDTH, 16, Radius.XS, Ui.withOpacity(HudStyle.text(), over ? 0.16f : 0.08f));
+			ui.textCentered("Open ›", boxX + OPEN_WIDTH / 2, boxY + 8, HudStyle.text());
+			openBoxes.add(new int[] {boxX, boxY, OPEN_WIDTH, 16});
+			openTargets.add(target);
+		}
+		if (shownNotes.add(modId)) {
+			WhatsNewNotes.shown(modId);
+		}
+		return y + height + 14;
+	}
+
+	/** @return the entries' and the note's texts as the last frame laid them out, for a check that none is cut */
+	public List<Laid> laidOut() {
+		return List.copyOf(laid);
 	}
 
 	/** @return the feature a link names, or null when there is none of that id (it was renamed or its add-on is off) */
@@ -454,7 +518,7 @@ public class WhatsNewScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (ScreenInput.button(event) != 0 || closing) {
+		if (ScreenInput.button(event) != 0 || frame.closing()) {
 			return true;
 		}
 		double mx = event.x();
@@ -507,9 +571,13 @@ public class WhatsNewScreen extends Screen {
 	/** Opens the page or settings of a feature an entry links to; what was seen counts as seen. */
 	private void open(Feature feature) {
 		onClose();
-		if (feature.isListed()) {
+		// a window such as Reset numbers is no page of the menu's list: it opens over the menu
+		if (feature.isListed() && FeatureManager.features().contains(feature)) {
 			MacScreen.select(feature);
 			minecraft.setScreenAndShow(new MacScreen());
+		} else if (feature == resetAllTarget) {
+			// a note leading to Reset numbers: with its button at the end in view
+			MacScreen.openEditAt(feature, ResetNumbersPage.resetAllRow());
 		} else {
 			MacScreen.openEdit(feature);
 		}

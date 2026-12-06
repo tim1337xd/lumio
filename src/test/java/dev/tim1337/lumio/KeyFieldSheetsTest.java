@@ -87,6 +87,13 @@ class KeyFieldSheetsTest {
 				assertTrue(((Feature) keys.invoke(feature)).settings().contains(key), key.key() + " is on the music page's Keys page");
 				continue;
 			}
+			if (feature == ModFeatures.WAYPOINTS) {
+				// the waypoints page draws its general settings inside itself: its keys are on All waypoints
+				Method general = feature.getClass().getDeclaredMethod("general");
+				general.setAccessible(true);
+				assertTrue(((List<?>) general.invoke(feature)).contains(key), key.key() + " is on the waypoints page's All waypoints");
+				continue;
+			}
 			assertTrue(feature.shownSettings().contains(key), key.key() + " is a field on the sheet of " + feature.id() + " itself");
 			if (feature.outline() != null) {
 				assertFalse(feature.pageAdvanced().settings().contains(key), key.key() + " is not also under Advanced");

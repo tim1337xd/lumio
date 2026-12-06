@@ -273,7 +273,8 @@ final class SetupChoices {
 	/**
 	 * Turns the features on and off as picked. On a first start every group follows the picks, so "Anywhere else" turns no feature of the world on;
 	 * when the setup runs again, only features whose state the setup changed are touched. With {@code recommended} and nothing changed on "How
-	 * you play", the Recommended feature set (essentials and the add-ons' basics) is turned on and the rest stays as it is. The main menu is set as picked either way.
+	 * you play", Lumio's essentials are turned on (all of them on in a fresh install) and the rest stays as it is: no add-on feature is switched on, so
+	 * nothing is on that a fresh install would not have (new modules start off, 2026-11-29). The main menu is set as picked either way.
 	 */
 	void apply(boolean recommended) {
 		if (preset != null && !touched) {
@@ -282,8 +283,8 @@ final class SetupChoices {
 			return;
 		}
 		if (recommended && !touched) {
-			// the Recommended feature set of the configs page, only turning on: what the player has on besides stays
-			for (Feature feature : FeatureSets.recommended()) {
+			// the essentials only, only turning on: what the player has on besides stays, and no add-on feature (several are new or still being tested)
+			for (Feature feature : FeatureSets.ESSENTIALS) {
 				feature.setEnabled(true);
 			}
 			SetupGroup.setWorldOn(true);

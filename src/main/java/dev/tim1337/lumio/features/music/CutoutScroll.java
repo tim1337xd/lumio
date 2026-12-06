@@ -31,6 +31,11 @@ final class CutoutScroll {
 		return count;
 	}
 
+	/** @return how far the stack has moved up once every point it knows has passed: what stands above that has left over the room's top */
+	float last() {
+		return count == 0 ? 0f : (float) places[count - 1];
+	}
+
 	/**
 	 * A row joins the stack: from its start on it stands at the bottom of the room.
 	 *

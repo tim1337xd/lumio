@@ -1,5 +1,7 @@
 package dev.tim1337.lumio.api.experimental.ui;
 
+import dev.tim1337.lumio.api.experimental.util.FeatureGuard;
+
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 
@@ -22,10 +24,10 @@ public final class SlotLayer {
 	private SlotLayer() {
 	}
 
-	/** Adds a painter, at startup. */
+	/** Adds a painter, at startup; one that fails is off until the game is started again, the others go on ({@link FeatureGuard}). */
 	public static void add(Painter painter) {
 		painters = Arrays.copyOf(painters, painters.length + 1);
-		painters[painters.length - 1] = painter;
+		painters[painters.length - 1] = FeatureGuard.unnamed(painter).slots(painter);
 	}
 
 	/**
@@ -34,7 +36,7 @@ public final class SlotLayer {
 	 */
 	public static void addBehind(Painter painter) {
 		behind = Arrays.copyOf(behind, behind.length + 1);
-		behind[behind.length - 1] = painter;
+		behind[behind.length - 1] = FeatureGuard.unnamed(painter).slots(painter);
 	}
 
 	/** Called by the main mod while a menu is drawn, before its slots and items. */

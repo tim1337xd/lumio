@@ -7,6 +7,11 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 class ConfigFilesTest {
 	private static final Gson GSON = new Gson();
@@ -41,5 +46,24 @@ class ConfigFilesTest {
 		assertTrue(text.contains("music.cider_token (private) → (private)"), text);
 		assertTrue(!text.contains("xyz") && !text.contains("abc"), text);
 		assertEquals("no values changed", ConfigFiles.changes("{\"a\":{\"b\":1}}", "{\"a\":{\"b\":1}}"));
+	}
+
+	@Test
+	void aSecondUnreadableSettingsFileKeepsTheFirstCopy(@TempDir Path dir) throws IOException {
+		Path file = dir.resolve("config.json");
+		Files.writeString(file, "{first");
+		ConfigFiles.keepUnreadable(file);
+		Files.writeString(file, "{second");
+		ConfigFiles.keepUnreadable(file);
+		assertEquals("{first", Files.readString(dir.resolve("config.unreadable.bak")));
+		assertEquals("{second", Files.readString(dir.resolve("config.unreadable-2.bak")));
+	}
+
+	@Test
+	void aWholeNewSectionHidesItsPrivateValues() {
+		String text = ConfigFiles.changes("{\"menu\":{\"theme\":\"DARK\"}}", "{\"menu\":{\"theme\":\"DARK\"},\"music\":{\"cider_token\":\"secret-value\",\"lyrics\":true}}");
+		assertTrue(!text.contains("secret-value"), text);
+		assertTrue(text.contains("(private)"), text);
+		assertTrue(text.contains("lyrics"), text);
 	}
 }

@@ -103,12 +103,58 @@ class ScoreboardLinesTest {
 	}
 
 	@Test
-	void longValuesAreWrittenShorterReadably() {
-		assertEquals("12.5M", ScoreboardLines.shortened("12,480,553"));
-		assertEquals("1.2B", ScoreboardLines.shortened("1,200,000,000"));
-		assertEquals("12.5K", ScoreboardLines.shortened("12,500"));
-		assertEquals("9,999", ScoreboardLines.shortened("9,999"));
+	void theShortFormHasOneDecimal() {
+		assertEquals("25.9M", ScoreboardLines.shortAmount("25,855,123"));
+		assertEquals("8.75K", ScoreboardLines.shortAmount("8,748"));
+		assertEquals("1.23B", ScoreboardLines.shortAmount("1,234,567,890"));
+		// no trailing ".0"
+		assertEquals("2M", ScoreboardLines.shortAmount("2,000,000"));
+		assertEquals("1K", ScoreboardLines.shortAmount("1,000"));
+		// rounding up past a unit gives the next one, not 1000K
+		assertEquals("1M", ScoreboardLines.shortAmount("999,950"));
+		assertEquals("100M", ScoreboardLines.shortAmount("100,081,263"));
+		assertEquals("-12.5K", ScoreboardLines.shortAmount("-12,480"));
+		assertEquals("1.46K", ScoreboardLines.shortAmount("1,456.7"));
+		// under 1,000 as it is
+		assertEquals("999", ScoreboardLines.shortAmount("999"));
+		assertEquals("The End", ScoreboardLines.shortAmount("The End"));
+	}
+
+	@Test
+	void onlyAmountsAreWrittenShorter() {
+		assertEquals("25.9M", ScoreboardLines.shortened("25,855,123"));
+		assertEquals("§625.9M §7(+1.23K)", ScoreboardLines.shortened("§625,855,123 §7(+1,234)"));
+		assertEquals("12.5M Bits", ScoreboardLines.shortened("12,480,553 Bits"));
+		// progress, shares, small numbers, dates, times, ids and levels stay
+		assertEquals("1,200/5,000", ScoreboardLines.shortened("1,200/5,000"));
+		assertEquals("1,200 / 5,000", ScoreboardLines.shortened("1,200 / 5,000"));
+		assertEquals("12,345%", ScoreboardLines.shortened("12,345%"));
+		assertEquals("999", ScoreboardLines.shortened("999"));
+		assertEquals("01/01/26 m14D", ScoreboardLines.shortened("01/01/26 m14D"));
+		assertEquals("12:30pm", ScoreboardLines.shortened("12:30pm"));
+		assertEquals("Year 452", ScoreboardLines.shortened("Year 452"));
+		assertEquals("mini1,234", ScoreboardLines.shortened("mini1,234"));
 		assertEquals("The End", ScoreboardLines.shortened("The End"));
+	}
+
+	@Test
+	void shorterKeepsEachPartsColor() {
+		Component value = Component.literal("25,855,123").withStyle(style -> style.withColor(0xFF55FF));
+		Component shorter = ScoreboardLines.shortened(value);
+		assertEquals("25.9M", shorter.getString());
+		assertEquals(0xFF55FF, shorter.getSiblings().getFirst().getStyle().getColor().getValue());
+		// nothing to shorten: no short form at all
+		assertEquals(null, ScoreboardLines.shortened(Component.literal("Spring 4th")));
+	}
+
+	@Test
+	void eachLineIsWrittenShorterOnlyWhenItDoesNotFit() {
+		// label 60, value 50, gap 14: 124 in full
+		assertEquals(false, ScoreboardLines.writeShorter(60f, 50f, 14f, 124f), "fits exactly: in full");
+		assertEquals(false, ScoreboardLines.writeShorter(60f, 50f, 14f, 300f), "a wide board shows the exact value");
+		assertEquals(true, ScoreboardLines.writeShorter(60f, 50f, 14f, 123f), "one pixel short: written shorter");
+		// another line of the same board that fits stays in full
+		assertEquals(false, ScoreboardLines.writeShorter(40f, 30f, 14f, 123f));
 	}
 
 	@Test

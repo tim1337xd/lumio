@@ -35,7 +35,8 @@ public final class ConfigStore {
 	 * reserves for devices, and names of only dots. */
 	private static final Pattern NOT_IN_FILE_NAMES = Pattern.compile("[\\\\/:*?\"<>|\\p{Cntrl}]");
 	private static final Pattern SPACES = Pattern.compile("\\s+");
-	private static final Pattern DEVICE_NAME = Pattern.compile("(?i)(con|prn|aux|nul|com\\d|lpt\\d)");
+	/** Windows takes a device name for the device also with an extension after it ("con.txt"), and the digits of COM and LPT also as ¹²³. */
+	private static final Pattern DEVICE_NAME = Pattern.compile("(?i)(con|prn|aux|nul|conin\\$|conout\\$|com[0-9¹²³]|lpt[0-9¹²³])\\s*(\\..*)?");
 	private static final Pattern ONLY_DOTS = Pattern.compile("\\.+");
 	/** The longest name of a saved config, in characters. */
 	private static final int LONGEST_NAME = 40;
@@ -90,18 +91,36 @@ public final class ConfigStore {
 			return cached;
 		}
 		List<Saved> found = new ArrayList<>();
+		List<Path> paths = new ArrayList<>();
 		try (Stream<Path> files = Files.list(dir())) {
-			files.filter(path -> path.getFileName().toString().endsWith(EXTENSION)).forEach(path -> found.add(describe(path)));
+			files.filter(path -> path.getFileName().toString().endsWith(EXTENSION)).forEach(paths::add);
 		} catch (IOException e) {
 			Logs.warn("Could not read the saved configs", e);
 		}
+		OwnConfigs own = ModFeatures.CONFIGS.own();
+		if (!own.taken()) {
+			// the first start of a version that keeps prints: the files there now were written by the version before
+			List<String> before = new ArrayList<>();
+			for (Path path : paths) {
+				try {
+					before.add(text(path));
+				} catch (IOException e) {
+					// one that cannot be read now counts as someone else's
+				}
+			}
+			own.takeOnce(before);
+		}
+		paths.forEach(path -> found.add(describe(path, own)));
 		found.sort(Comparator.comparingLong(Saved::time).reversed());
 		cached = found;
 		return found;
 	}
 
-	/** Reads what a config file is: its note of where it came from (without one: saved, at the file's time) and its parts. */
-	private static Saved describe(Path path) {
+	/**
+	 * Reads what a config file is: its note of where it came from (without one: saved, at the file's time) and its parts. A file whose text this game
+	 * did not write counts as someone else's, whatever its note says ({@link OwnConfigs}).
+	 */
+	private static Saved describe(Path path, OwnConfigs own) {
 		String file = path.getFileName().toString();
 		String name = file.substring(0, file.length() - EXTENSION.length());
 		long time = 0;
@@ -109,18 +128,21 @@ public final class ConfigStore {
 		Set<ConfigPart> parts = EnumSet.noneOf(ConfigPart.class);
 		try {
 			time = Files.getLastModifiedTime(path).toMillis();
-			JsonObject root = parse(Files.readString(path));
+			String text = text(path);
+			JsonObject root = parse(text);
 			if (root != null) {
-				parts = FeatureManager.partsIn(root);
-				if (root.get(FeatureManager.META_KEY) instanceof JsonObject meta) {
+				parts = SharedConfig.partsIn(root);
+				if (root.get(SharedConfig.META_KEY) instanceof JsonObject meta) {
 					source = sourceOf(meta.get(SOURCE));
 					if (meta.get(TIME) instanceof JsonElement stamp && stamp.isJsonPrimitive() && stamp.getAsJsonPrimitive().isNumber()) {
 						time = stamp.getAsLong();
 					}
 				}
 			}
+			source = OwnConfigs.sourceOf(source, own.knows(text));
 		} catch (IOException | RuntimeException e) {
 			Logs.warn("Could not read the config {}", name, e);
+			source = Source.IMPORTED;
 		}
 		return new Saved(name, path, source, time, parts);
 	}
@@ -139,7 +161,7 @@ public final class ConfigStore {
 	/** @return the settings of a config text as JSON, or null when it is not settings */
 	private static JsonObject parse(String text) {
 		try {
-			return JsonParser.parseString(FeatureManager.decode(text)) instanceof JsonObject root ? root : null;
+			return JsonParser.parseString(SharedConfig.decode(text)) instanceof JsonObject root ? root : null;
 		} catch (RuntimeException e) {
 			return null;
 		}
@@ -154,22 +176,22 @@ public final class ConfigStore {
 		JsonObject meta = new JsonObject();
 		meta.addProperty(SOURCE, source.name().toLowerCase(Locale.ROOT));
 		meta.addProperty(TIME, time);
-		root.add(FeatureManager.META_KEY, meta);
-		return FeatureManager.encode(root.toString());
+		root.add(SharedConfig.META_KEY, meta);
+		return SharedConfig.encode(root.toString());
 	}
 
 	/** Saves the current settings under the name, replacing a config of the same name. @return whether it was saved */
 	public static boolean save(String name) {
-		return write(name, withNote(FeatureManager.exportText(), Source.SAVED, System.currentTimeMillis()));
+		return write(name, withNote(SharedConfig.exportText(), Source.SAVED, System.currentTimeMillis()));
 	}
 
 	/** Saves settings text (from the clipboard) under the name. @return whether the text was valid settings and was saved */
 	public static boolean add(String name, String text) {
-		if (!FeatureManager.isSettings(text)) {
+		if (!SharedConfig.isSettings(text)) {
 			return false;
 		}
 		// always stored encoded, also when it came as plain JSON
-		return write(name, withNote(FeatureManager.encode(FeatureManager.decode(text)), Source.IMPORTED, System.currentTimeMillis()));
+		return write(name, withNote(SharedConfig.encode(SharedConfig.decode(text)), Source.IMPORTED, System.currentTimeMillis()));
 	}
 
 	/**
@@ -206,6 +228,7 @@ public final class ConfigStore {
 		Path target = dir().resolve(file + EXTENSION);
 		try {
 			ModFiles.writeAtomically(target, text);
+			ModFeatures.CONFIGS.own().wrote(text);
 			cached = null;
 			return true;
 		} catch (IOException e) {
@@ -217,27 +240,38 @@ public final class ConfigStore {
 	/** @return the shareable text of a saved config, or null if it cannot be read */
 	public static String read(Saved saved) {
 		try {
-			return Files.readString(saved.file()).strip();
+			return text(saved.file());
 		} catch (IOException e) {
 			return null;
 		}
 	}
 
+	/** @return a config file's text; a file longer than any config is not read (put there by hand, it could fill the memory) */
+	private static String text(Path file) throws IOException {
+		if (Files.size(file) > SharedConfig.MAX_TEXT_CHARS) {
+			throw new IOException("longer than any config");
+		}
+		return Files.readString(file).strip();
+	}
+
 	/**
-	 * Loads a config, the parts chosen in "What is loaded". The keybinds of a config someone else shared are left out, unless the player chose
-	 * to import them too; then they are added to the player's own (see {@link KeybindImport}).
+	 * Loads a config, the parts chosen in "What is loaded". The keybinds of a config someone else shared are left out, and so is what it would change
+	 * in features that send by themselves or act on the player's clicks ({@link SharedConfig#held}), unless the player chose to import them too after seeing them listed; the
+	 * keybinds are then added to the player's own (see {@link KeybindImport}).
+	 *
+	 * @param withSending whether the keybinds and the senders of a config someone else shared are taken too
 	 */
-	public static boolean load(Saved saved, boolean withKeybinds) {
+	public static boolean load(Saved saved, boolean withSending) {
 		String text = read(saved);
 		if (text == null) {
 			return false;
 		}
 		Set<ConfigPart> parts = ModFeatures.CONFIGS.selectedParts();
 		if (saved.source() != Source.IMPORTED) {
-			return FeatureManager.importText(text, parts);
+			return SharedConfig.importText(text, parts);
 		}
-		boolean loaded = FeatureManager.importText(text, parts, KeybindImport.withoutKeybinds(), false);
-		if (!withKeybinds || !parts.contains(ConfigPart.FEATURES)) {
+		boolean loaded = SharedConfig.importForeign(text, parts, KeybindImport.withoutKeybinds(), withSending);
+		if (!withSending || !parts.contains(ConfigPart.FEATURES)) {
 			return loaded;
 		}
 		int added = ModFeatures.COMMAND_KEYBINDS.addKeybinds(keybindsToAdd(text));
@@ -253,6 +287,15 @@ public final class ConfigStore {
 		return text == null ? List.of() : keybindsToAdd(text);
 	}
 
+	/**
+	 * @return the features that send by themselves or act on the player's clicks which a config someone else shared would turn on or change, in the
+	 *         parts chosen; empty for the player's own configs
+	 */
+	public static List<SharedConfig.HeldChange> heldChanged(Saved saved) {
+		String text = saved.source() == Source.IMPORTED ? read(saved) : null;
+		return text == null ? List.of() : SharedConfig.heldChanged(text, ModFeatures.CONFIGS.selectedParts());
+	}
+
 	private static List<CommandBind> keybindsToAdd(String text) {
 		return KeybindImport.toAdd(ModFeatures.COMMAND_KEYBINDS.binds().binds(), KeybindImport.inConfig(parse(text)), CommandBindsSetting.MOST);
 	}
@@ -260,7 +303,7 @@ public final class ConfigStore {
 	/** Restores a backup: all it has, which is only the part it was made of. */
 	public static boolean restore(Saved saved) {
 		String text = read(saved);
-		return text != null && FeatureManager.importText(text, ConfigPart.all());
+		return text != null && SharedConfig.importText(text, ConfigPart.all());
 	}
 
 	/** Renames a config, keeping its settings; an automatic backup becomes a config of the player's. @return the new name, or null on failure */
@@ -270,7 +313,10 @@ public final class ConfigStore {
 			return null;
 		}
 		String name = freeName(wanted);
-		if (!write(name, saved.automatic() ? withNote(text, Source.SAVED, saved.time()) : text)) {
+		// someone else's stays someone else's under its new name: its note says so from now on, whatever it said
+		String renamed = saved.source() == Source.IMPORTED ? withNote(text, Source.IMPORTED, saved.time())
+			: saved.automatic() ? withNote(text, Source.SAVED, saved.time()) : text;
+		if (!write(name, renamed)) {
 			return null;
 		}
 		delete(saved);

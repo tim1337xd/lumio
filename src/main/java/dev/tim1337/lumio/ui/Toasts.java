@@ -1,6 +1,7 @@
 package dev.tim1337.lumio.ui;
 
 import dev.tim1337.lumio.api.experimental.util.ScreenInput;
+import dev.tim1337.lumio.util.TakenClicks;
 import dev.tim1337.lumio.ModFeatures;
 import dev.tim1337.lumio.api.experimental.draw.Radius;
 import dev.tim1337.lumio.api.experimental.draw.SystemColors;
@@ -207,10 +208,16 @@ public final class Toasts {
 		return false;
 	}
 
-	/** Lets every screen pass clicks on a notification's button to it first. */
+	/** Lets every screen pass clicks on a notification's button to it first, with their release. */
 	public static void register() {
-		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> ScreenMouseEvents.allowMouseClick(screen).register(
-			(target, event) -> ScreenInput.button(event) != 0 || !click(event.x(), event.y())));
+		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> ScreenMouseEvents.allowMouseClick(screen).register((target, event) -> {
+			if (ScreenInput.button(event) != ScreenInput.LEFT || !click(event.x(), event.y())) {
+				return true;
+			}
+			// its release is the button's too: over a menu the game would take it for a click beside the menu and throw the item on the cursor
+			TakenClicks.taken(target, ScreenInput.LEFT);
+			return false;
+		}));
 	}
 
 	/** @return how long a notification stays: its own time, or the configured one */

@@ -38,6 +38,15 @@ class PageGroupsTest {
 		assertEquals(List.of("b:", "e: "), groups.get(PageGroups.OTHER));
 	}
 
+	/** A page that asked for its groups (AddonPage.grouped) is split however short it is; one without any group still stays a plain list. */
+	@Test
+	void aShortPageThatAskedForItsGroupsIsSplit() {
+		Map<String, List<String>> groups = PageGroups.split(List.of("a:Hunt", "b:Hunt", "c:Panels"), PageGroupsTest::groupOf, true);
+		assertEquals(List.of("Hunt", "Panels"), new ArrayList<>(groups.keySet()));
+		assertEquals(List.of("c:Panels"), groups.get("Panels"));
+		assertNull(PageGroups.split(List.of("a:", "b:"), PageGroupsTest::groupOf, true));
+	}
+
 	@Test
 	void aShortPageOrOneWithoutGroupsStaysOnePlainList() {
 		assertNull(PageGroups.split(List.of("a:Items", "b:Chat", "c:Items", "d:Visual", "e:Chat", "f:Items", "g:Visual"), PageGroupsTest::groupOf));

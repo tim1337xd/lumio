@@ -53,23 +53,51 @@ public class MultiSelectSetting extends Setting<Void> implements MultiToggle {
 		return this;
 	}
 
+	/** Whether a {@link TickTableSetting} shows it as a column, so it has no row of its own. */
+	private boolean inTable;
+
+	void inTable() {
+		inTable = true;
+	}
+
+	/** @return whether it is a column of a table; its settings page then has no row for it */
+	public boolean isInTable() {
+		return inTable;
+	}
+
 	public List<BooleanSetting> options() {
 		return options;
 	}
 
 	@Override
 	public void reset() {
+		if (viewOnly) {
+			return; // the switches it shows are reset themselves
+		}
 		options.forEach(Setting::reset);
 	}
 
 	@Override
 	public boolean isDefault() {
+		if (viewOnly) {
+			return true; // and counted themselves
+		}
 		for (BooleanSetting option : options) {
 			if (!option.isDefault()) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	/** The search finds the row by each of its options too. */
+	@Override
+	public String searchText() {
+		StringBuilder text = new StringBuilder(super.searchText());
+		for (BooleanSetting option : options) {
+			text.append(' ').append(option.labelText());
+		}
+		return text.toString();
 	}
 
 	/** @return the names of the chosen options, or "None" */

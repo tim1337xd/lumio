@@ -2,6 +2,18 @@
 
 The in-game changelog (Settings → About) is generated from `src/main/resources/assets/lumio/changelog.txt`.
 
+## 1.0.0-beta.4 (2026-12-08)
+
+### Changed
+- Better performance with the inventory or a menu open: the glow around the held item (Radiance) is made again only when the item, its pose, the camera or the look change, not on every frame; and the glass and glow of HUD panels that an open window (the menu, the storage overlay) hides completely are no longer drawn behind it.
+- A main menu that another mod (such as a modpack's, which shows its own instead of the game's) or a resource pack (its own logo or panorama) brings is left completely as it is: Lumio's main menu does not take its place, and its buttons, background and lists keep their own look. The Main menu setting keeps its value and says which mod or pack provides the main menu.
+
+### Fixed
+- The shared background of the panels (info bar, hotbar, chat) and of the menu's window no longer flickers or goes missing, as a player's clip of beta.3 showed in the Colored theme: each pane now brings what its background is made of with its own draw, the glass and the Colored theme keep the values of the frame before to fall back on when an upload comes empty, and panes beyond the glass's places (more than 250 in one frame) are still drawn.
+- The glass of the panels and the menu works again on OpenGL with NVIDIA graphics cards: since the fix above, its shader used a name that this driver refuses, and the panels and the menu had no background at all there.
+- Next to Gnetum (a mod that keeps the HUD as a picture and draws it anew only now and then) the panels and the menu no longer flicker: the parts of the HUD with Lumio's glass are drawn in every frame. Elements Gnetum is set to always keep stay kept. Nor does the glow of the hotbar and the info bar change for a few frames when a screen such as the inventory opens or closes: Gnetum then runs the HUD a second time in the frame and drops the first run, and the second run now starts as if it were the first.
+- Buttons that another mod draws with its own background (such as a modpack's main menu) no longer lose their text: Lumio's menu buttons left out the game's label also for buttons whose look they did not draw.
+
 ## 1.0.0-beta.3 (2026-12-06)
 
 The third beta. Lumio tells you about it in game; Update installs it when you close the game.

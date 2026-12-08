@@ -112,8 +112,11 @@ public class ScoreboardHudFeature extends HudPanelFeature {
 	/** The lines are read from the scoreboard at most this often, and the panel shrinks only after a line stayed shorter this long. */
 	private static final long REBUILD_NANOS = 100_000_000L;
 	private static final long SHRINK_AFTER = 3000L;
-	/** The server address at the bottom, which its chip can hide: "www.hypixel.net". */
-	private static final Pattern ADDRESS = Pattern.compile("^(?:www\\.)?[a-z0-9-]+(?:\\.[a-z0-9-]+)+$", Pattern.CASE_INSENSITIVE);
+	/**
+	 * The server address at the bottom, which its chip can hide: "www.hypixel.net". Names of letters, digits and dashes, at least two, joined by single
+	 * dots. Written without a repeated group, which Java matches by one level of recursion per repeat and which overflows the stack on a long line.
+	 */
+	static final Pattern ADDRESS = Pattern.compile("^(?!.*\\.\\.)[a-z0-9-]+\\.[a-z0-9.-]*[a-z0-9-]$", Pattern.CASE_INSENSITIVE);
 
 	private final EnumSetting<Look> look = add(new EnumSetting<>("style", Component.literal("Look"), Look.CUSTOM, Look::displayName,
 		EnumSetting.Style.SEGMENTED), "Look");

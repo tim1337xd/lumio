@@ -64,6 +64,7 @@ public abstract class GuiMixin {
 			InputTrace.note("screen " + lumio$name(screen) + " -> " + lumio$name(next));
 		}
 		ScreenFade.screenChanging(screen, next);
+		dev.tim1337.lumio.ui.title.OtherMainMenu.screenChanging(screen, next);
 	}
 
 	@Unique

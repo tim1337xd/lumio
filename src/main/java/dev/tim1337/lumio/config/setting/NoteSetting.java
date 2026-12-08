@@ -7,12 +7,20 @@ import com.google.gson.JsonElement;
 
 import net.minecraft.network.chat.Component;
 
+import java.util.function.Supplier;
+
 /** A short note on a settings page, such as what a feature does on servers: an info icon and secondary text that wraps. Not persisted. */
 public class NoteSetting extends Setting<Void> {
-	private final String text;
+	private final Supplier<String> text;
 
 	public NoteSetting(String key, String text) {
 		super(key, Component.literal(text), null);
+		this.text = () -> text;
+	}
+
+	/** A note whose text is read each time its page opens, for a state that can change while the game runs. */
+	public NoteSetting(String key, Supplier<String> text) {
+		super(key, Component.empty(), null);
 		this.text = text;
 	}
 
@@ -27,6 +35,6 @@ public class NoteSetting extends Setting<Void> {
 
 	@Override
 	public Control createControl(Runnable onChanged) {
-		return new NoteControl(text);
+		return new NoteControl(text.get());
 	}
 }

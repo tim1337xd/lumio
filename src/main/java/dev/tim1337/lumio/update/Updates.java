@@ -82,7 +82,8 @@ public final class Updates {
 			if (title) {
 				titleScreenShown();
 			}
-			if (noticeGuard.off()) {
+			// a main menu a resource pack restyles keeps its own look: the notice shows in the pause menu then
+			if (noticeGuard.off() || dev.tim1337.lumio.ui.title.OtherMainMenu.providedElsewhere(screen)) {
 				return;
 			}
 			UpdateNotice notice = new UpdateNotice();

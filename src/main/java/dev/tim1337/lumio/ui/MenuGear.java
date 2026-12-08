@@ -42,7 +42,9 @@ public final class MenuGear {
 	}
 
 	public static boolean wanted(Screen screen) {
-		return screen instanceof TitleScreen || screen instanceof JoinMultiplayerScreen || screen instanceof SelectWorldScreen;
+		// not on a main menu another mod or a resource pack provides: that keeps its own look completely
+		return screen instanceof TitleScreen && !dev.tim1337.lumio.ui.title.OtherMainMenu.providedElsewhere(screen) || screen instanceof JoinMultiplayerScreen
+			|| screen instanceof SelectWorldScreen;
 	}
 
 	/** @return where the button is on a screen, as x, y and size: next to the main menu's buttons, or at the top right */

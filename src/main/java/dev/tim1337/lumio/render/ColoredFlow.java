@@ -107,6 +107,10 @@ public final class ColoredFlow {
 			.build()
 	);
 	private static final Matrix4f NO_TRANSFORM = new Matrix4f();
+	/** The quads of the pass, one per row of the parameters: the row this frame's values are in comes with the quad, in its red. */
+	private static final GpuBuffer[] QUADS = new GpuBuffer[2];
+	/** Marks the parameters as written, in the alpha of the mood's texel: a row without it came empty or not at all. */
+	private static final int WRITTEN = 255;
 
 	private static float flowSeconds = FROZEN_SECONDS;
 	private static final float[] HUD_FIELD = new float[4];
@@ -194,11 +198,13 @@ public final class ColoredFlow {
 	/** An element in this frame has the colors as its theme: they are there from the next frame on, whatever the menu and the HUD have. */
 	public static void ask() {
 		askedLastFrame = true;
+		HudCaches.drawnLive();
 	}
 
 	/** A pane in this frame reads the colors: they are drawn before it. */
 	public static void wanted() {
 		wanted = true;
+		HudCaches.drawnLive();
 		LOG.pane(HudStyle.inHud());
 	}
 
@@ -316,11 +322,16 @@ public final class ColoredFlow {
 		}
 		try {
 			if (parameters == null) {
-				parameters = new ParameterTexture("colored_flow_parameters", TEXELS);
+				// two rows: when this frame's values come empty, the shader draws with the ones before, and when neither came, it keeps last frame's colors
+				parameters = ParameterTexture.alternating("colored_flow_parameters", TEXELS);
 			}
 			write();
 			CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-			GpuBuffer quad = GlassPanes.fullQuad();
+			int row = parameters.row();
+			if (QUADS[row] == null) {
+				QUADS[row] = FullQuads.create("Lumio colored flow quad", 0xFF000000 | (row == 0 ? 0 : 0xFF0000));
+			}
+			GpuBuffer quad = QUADS[row];
 			RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 			GpuBuffer indexBuffer = indices.getBuffer(6);
 			GpuBufferSlice transform = RenderSystem.getDynamicUniforms().writeTransform(NO_TRANSFORM);
@@ -385,7 +396,7 @@ public final class ColoredFlow {
 		int base = SHOWN[ColoredPalette.FIELDS];
 		parameters.set(BASE_TEXEL, base >> 16 & 0xFF, base >> 8 & 0xFF, base & 0xFF, Math.round(Math.clamp(aspect / 4f, 0f, 1f) * 255f));
 		float stretch = stretchOf(movementBefore) + (stretchOf(movementNow) - stretchOf(movementBefore)) * blend;
-		parameters.set(MOOD_TEXEL, ParameterTexture.unit(ColoredMood.fall(menu.coloredEdges()) / MOST_FALL), ParameterTexture.unit((stretch - 1f) / (MOST_STRETCH - 1f)), ParameterTexture.unit(ColoredMood.sharp(menu.coloredEdges())), 0);
+		parameters.set(MOOD_TEXEL, ParameterTexture.unit(ColoredMood.fall(menu.coloredEdges()) / MOST_FALL), ParameterTexture.unit((stretch - 1f) / (MOST_STRETCH - 1f)), ParameterTexture.unit(ColoredMood.sharp(menu.coloredEdges())), WRITTEN);
 		parameters.upload();
 	}
 

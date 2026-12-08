@@ -1,8 +1,12 @@
 #version 330
 
+#moj_import <minecraft:globals.glsl>
 #moj_import <lumio:corners.glsl>
 
-// A pane of glass over the screen. See GlassPanes for what it is made of. The quad gives the number of the pane (in the texture
+// A pane of glass over the screen. See GlassPanes for what it is made of. The quad brings the pane's body (gui_glass.vsh): where it is, its
+// corners, how much of it there is, its tint, blur, flags and the share of the Colored theme's colors, so it is drawn whatever the texture holds.
+// The texture has two rows, this frame's values and the ones before: a pane whose row holds zeros or another pane's values takes the other row,
+// and with neither, it is drawn without what the texture adds (edge light, shadow, glow, its own place of the Colored field). The quad gives the number of the pane (in the texture
 // coordinate) and how much of it there is (the opacity of its color); everything else is read from the texture of the parameters:
 //   texels 0 to 63: the colors of the glow along the edge, from the start of the top edge, clockwise, with how bright it is as their alpha
 //   texels 64 to 127: how bright the glow of the Colored theme is at those places, as their alpha; the red of texel 64 says whether panes of the
@@ -19,7 +23,7 @@
 //   7: the accent color, which lights a button, and how much it is lit
 //   8: the brightness of what is behind the pane, measured on the CPU, whether the shader measures it itself instead (255), how much of the
 //      colors of the Colored theme lie over the world, and how much film grain lies over them (in any other pane, how saturated what is behind it is)
-//   9: the width and height of the screen, 16 bits each
+//   9: 165 in red when the pane's texels were written (texel 128 has it for the glow's colors)
 //   10: up to four panes whose glows reach into this one's, 255 for none
 // The quad gives which part it draws in its second texture coordinate: all of the pane, what lies outside of its edge (in the pass behind all elements), the pane itself, or only the blurred picture, as it is (in place of the game's blur behind the menu).
 
@@ -29,6 +33,9 @@ uniform sampler2D Sampler2;  // the parameters
 
 in vec4 vertexColor;
 in vec2 texCoord0;
+flat in ivec4 paneRect;
+flat in vec4 paneBody;
+flat in ivec4 paneSlot;
 
 out vec4 fragColor;
 
@@ -48,6 +55,14 @@ const int PANE_TEXELS = 13;
 const int COLORED_BRIGHTNESS_TEXEL = 64;
 const int FIRST_PANE_TEXEL = 129;
 const int NO_NEIGHBOR = 255;
+const int FRAME_TEXEL = 128;
+const float WRITTEN = 165.0;
+// a row's texels are taken for a pane whose size is within this share of the size they were written for
+const float SAME_SIZE = 0.25;
+
+// the row of the parameters this pane reads, and whether it has them at all
+int row = 0;
+bool written = false;
 
 // the backdrop is a little more colorful and brighter before it is tinted, so the glass looks alive instead of grey
 const float VIBRANCY_SATURATION = 1.18;
@@ -83,7 +98,7 @@ float dither() {
 }
 
 vec4 param(int texel) {
-    return texelFetch(Sampler2, ivec2(texel, 0), 0) * 255.0;
+    return texelFetch(Sampler2, ivec2(texel, row), 0) * 255.0;
 }
 
 float u16(float low, float high) {
@@ -107,14 +122,14 @@ vec4 glowAt(float place) {
     float f = at - low;
     int a = int(mod(low, 64.0));
     int b = int(mod(low + 1.0, 64.0));
-    vec4 ca = texelFetch(Sampler2, ivec2(a, 0), 0);
-    vec4 cb = texelFetch(Sampler2, ivec2(b, 0), 0);
+    vec4 ca = texelFetch(Sampler2, ivec2(a, row), 0);
+    vec4 cb = texelFetch(Sampler2, ivec2(b, row), 0);
     return vec4(toScreen(mix(toLinear(ca.rgb), toLinear(cb.rgb), f)), mix(ca.a, cb.a, f));
 }
 
 // Whether panes of the Colored theme glow in its own colors ("Color from: Theme colors"), or in the glow colors like every other pane.
 bool themeGlow() {
-    return texelFetch(Sampler2, ivec2(COLORED_BRIGHTNESS_TEXEL, 0), 0).r > 0.5;
+    return texelFetch(Sampler2, ivec2(COLORED_BRIGHTNESS_TEXEL, row), 0).r > 0.5;
 }
 
 // How bright the glow of the Colored theme is at a place of the edge.
@@ -123,7 +138,7 @@ float coloredBrightnessAt(float place) {
     float low = floor(at);
     int a = int(mod(low, 64.0));
     int b = int(mod(low + 1.0, 64.0));
-    return mix(texelFetch(Sampler2, ivec2(COLORED_BRIGHTNESS_TEXEL + a, 0), 0).a, texelFetch(Sampler2, ivec2(COLORED_BRIGHTNESS_TEXEL + b, 0), 0).a, at - low);
+    return mix(texelFetch(Sampler2, ivec2(COLORED_BRIGHTNESS_TEXEL + a, row), 0).a, texelFetch(Sampler2, ivec2(COLORED_BRIGHTNESS_TEXEL + b, row), 0).a, at - low);
 }
 
 // How far along the edge the nearest point of the edge is, from 0 to 1: the edge starts at the left end of the top edge and goes
@@ -174,6 +189,25 @@ vec2 flowPlace(vec2 point, int base) {
     return 1.0 - abs(1.0 - mod(uv, 2.0));
 }
 
+// The pane's own place of the Colored field: from its texels, or the whole screen without them.
+vec2 ownFlowPlace(vec2 point, int base) {
+    if (written) {
+        return flowPlace(point, base);
+    }
+    vec2 uv = point / ScreenSize;
+    return 1.0 - abs(1.0 - mod(uv, 2.0));
+}
+
+// Whether a row holds this pane's texels: written, for a pane of about this size.
+bool rowHolds(int r, int base, vec2 size) {
+    if (texelFetch(Sampler2, ivec2(FRAME_TEXEL, r), 0).r * 255.0 < WRITTEN - 0.5 || texelFetch(Sampler2, ivec2(base + 9, r), 0).r * 255.0 < WRITTEN - 0.5) {
+        return false;
+    }
+    vec4 t1 = texelFetch(Sampler2, ivec2(base + 1, r), 0) * 255.0;
+    vec2 seen = vec2(u16(t1.r, t1.g), u16(t1.b, t1.a));
+    return all(lessThanEqual(abs(seen - size), size * SAME_SIZE + 1.0));
+}
+
 // The glow of the Colored theme at a point of an edge: the color of the field right there, in this frame and in this pane's place of the field. A dark part of the field gives a dark, faint glow, a bright part a bright one.
 vec3 flowForGlow(vec2 edgePoint, int base) {
     return texture(Sampler0, flowPlace(edgePoint, base)).rgb;
@@ -187,7 +221,7 @@ vec4 glowColorAt(vec2 p, float dist, vec2 normal, vec2 origin, vec2 size, float 
     // what fills a pane of the Colored theme is what lights its edge and glows around it, at the same moment; outside of the pane, the glow has the
     // color of the fill at the nearest point of the edge
     if (colored && themeGlow()) {
-        return vec4(flowForGlow(p - normal * max(dist, 0.0), base), coloredBrightnessAt(place));
+        return vec4(texture(Sampler0, ownFlowPlace(p - normal * max(dist, 0.0), base)).rgb, coloredBrightnessAt(place));
     }
     return glowAt(place);
 }
@@ -231,34 +265,40 @@ float glowOfPane(int pane, vec2 p, vec2 screen, out vec3 color) {
 }
 
 void main() {
-    int index = int(texCoord0.x + 0.5);
-    int base = FIRST_PANE_TEXEL + index * PANE_TEXELS;
+    int index = paneSlot.x;
+    int base = FIRST_PANE_TEXEL + max(index, 0) * PANE_TEXELS;
+    vec2 origin = vec2(paneRect.xy);
+    vec2 size = vec2(paneRect.zw);
+    if (index >= 0) {
+        if (rowHolds(paneSlot.y, base, size)) {
+            row = paneSlot.y;
+            written = true;
+        } else if (rowHolds(1 - paneSlot.y, base, size)) {
+            // this frame's row came empty or holds another pane: the values before
+            row = 1 - paneSlot.y;
+            written = true;
+        }
+    }
     bool outsidePart = texCoord0.y > 0.5 && texCoord0.y < 1.5;
     bool insidePart = texCoord0.y > 1.5 && texCoord0.y < 2.5;
     if (texCoord0.y > 2.5) {
         // the backdrop in place of the game's blur: the blurred picture as it is, with nothing of the glass
-        vec4 extent = param(base + 9);
-        fragColor = vec4(texture(Sampler1, gl_FragCoord.xy / vec2(u16(extent.r, extent.g), u16(extent.b, extent.a))).rgb, vertexColor.a);
+        fragColor = vec4(texture(Sampler1, gl_FragCoord.xy / ScreenSize).rgb, paneBody.x);
         return;
     }
-    vec4 t0 = param(base);
-    vec4 t1 = param(base + 1);
-    vec4 t2 = param(base + 2);
-    vec4 t3 = param(base + 3);
-    vec4 t4 = param(base + 4);
-    vec4 t5 = param(base + 5);
-    vec4 t6 = param(base + 6);
-    vec4 t7 = param(base + 7);
-    vec4 t8 = param(base + 8);
-    vec4 t9 = param(base + 9);
+    // without its texels a pane has no edge light, shadow or glow, the brightness behind it as set and the saturation as by default
+    vec4 t4 = written ? param(base + 4) : vec4(0.0);
+    vec4 t5 = written ? param(base + 5) : vec4(0.0);
+    vec4 t6 = written ? param(base + 6) : vec4(vertexColor.rgb * 255.0, 0.0);
+    vec4 t7 = written ? param(base + 7) : vec4(0.0);
+    vec4 t8 = written ? param(base + 8) : vec4(NEUTRAL_BRIGHTNESS * 255.0, 0.0, 0.0, 0.6 * 255.0);
 
-    vec2 origin = vec2(u16(t0.r, t0.g) - 32768.0, u16(t0.b, t0.a) - 32768.0);
-    vec2 size = vec2(u16(t1.r, t1.g), u16(t1.b, t1.a));
-    float radius = u16(t2.r, t2.g) / 8.0;
-    float blur = t2.b / 255.0;
-    float fade = t2.a / 255.0 * vertexColor.a;
-    vec3 tint = t3.rgb / 255.0;
-    float tintAmount = t3.a / 255.0;
+    float radius = paneBody.w;
+    float blur = paneBody.y;
+    // as it always was: the pane's amount, by the amount the quad is drawn with
+    float fade = paneBody.x * paneBody.x;
+    vec3 tint = vertexColor.rgb;
+    float tintAmount = vertexColor.a;
     float edgeLight = t4.r / 255.0;
     float refraction = t4.g / 255.0;
     float dispersion = t4.b / 255.0;
@@ -266,7 +306,7 @@ void main() {
     float shadowSpread = t5.r;
     float glowSpread = t5.g;
     float glowStrength = t5.b / 255.0;
-    int flags = int(t5.a + 0.5);
+    int flags = paneSlot.z;
     vec3 lineColor = t6.rgb / 255.0;
     float thickness = max(2.0, t6.a);
     vec3 accent = t7.rgb / 255.0;
@@ -283,7 +323,7 @@ void main() {
         discard;
     }
 
-    vec2 screen = vec2(u16(t9.r, t9.g), u16(t9.b, t9.a));
+    vec2 screen = ScreenSize;
     vec2 p = gl_FragCoord.xy;
     vec2 centre = origin + size * 0.5;
     vec2 normal;
@@ -293,7 +333,7 @@ void main() {
         discard;
     }
     // the colors of the Colored theme at this place of the screen
-    vec3 flow = colored ? texture(Sampler0, flowPlace(p, base)).rgb : vec3(0.0);
+    vec3 flow = colored ? texture(Sampler0, ownFlowPlace(p, base)).rgb : vec3(0.0);
     // one light for every pane, from above and a little from the left: it lies along the top edge and fades round the corners, and the bottom
     // edge, turned away from it, is a touch darker
     vec2 lightDirection = normalize(vec2(-0.45, 1.0));
@@ -328,7 +368,7 @@ void main() {
                 // where glows meet they make one soft glow: the strongest here is what is drawn, in the colors of all of them by how strong each is, so they do not add up
                 vec4 neighbors = param(base + 10);
                 // compared as they are drawn, with each pane's fade, so that both see the same at the line where they are equal
-                float mine = ga * t2.a / 255.0;
+                float mine = ga * paneBody.x;
                 vec3 sum = glowColor.rgb * mine;
                 float weight = mine;
                 for (int n = 0; n < 4; n++) {
@@ -420,7 +460,7 @@ void main() {
             }
             if (colored) {
                 // the colors lie over the world, and the dark layer, which keeps white text readable, over them, the same whatever the world is
-                behind = mix(behind, flow, t8.b / 255.0);
+                behind = mix(behind, flow, paneBody.z);
                 if (t8.a > 0.5) {
                     // a faint film that stays still, so that large areas never look flat or banded
                     behind += (hash(gl_FragCoord.xy) - 0.5) * t8.a / 255.0;

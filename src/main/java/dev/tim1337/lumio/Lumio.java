@@ -118,6 +118,8 @@ public class Lumio implements ClientModInitializer {
 		dev.tim1337.lumio.features.misc.keybinds.KeyCombos.load();
 		// the game's crop and particle textures for the main menu's world, read while the game loads
 		MenuGameTextures.register();
+		// another mod's or a resource pack's main menu, which Lumio then leaves alone
+		dev.tim1337.lumio.ui.title.OtherMainMenu.register();
 		UiSounds.warmUp();
 		// read-only, for a debug tool: Lumio's font buffers, shared per font file
 		dev.tim1337.lumio.api.experimental.debug.DebugHooks.view("lumio.fonts", () -> java.util.List.of(dev.tim1337.lumio.render.SharedFontMemory.describe()));
@@ -143,12 +145,18 @@ public class Lumio implements ClientModInitializer {
 	/** What frames the HUD and every screen: the HUD theme, the HUD fit, world labels, notifications and typed text. */
 	private static void registerHudFrame() {
 		// The HUD may use its own theme: it is applied from the first HUD element to the last, menus keep the menu theme
+		// both run in every frame, also where another mod keeps the HUD as a picture: the panels between them take their theme from them
 		HudElementRegistry.addFirst(id("hud_theme_begin"), FeatureGuard.shared("HUD theme").hud((graphics, tracker) -> {
+			dev.tim1337.lumio.render.HudCaches.drawnLive();
+			dev.tim1337.lumio.render.GlassPanes.hudBegins();
 			HudEditScreen.dimWorld(graphics);
 			HudStyle.beginHud();
 			HudStack.newFrame();
 		}));
-		HudElementRegistry.addLast(id("hud_theme_end"), (graphics, tracker) -> HudStyle.endHud());
+		HudElementRegistry.addLast(id("hud_theme_end"), (graphics, tracker) -> {
+			dev.tim1337.lumio.render.HudCaches.drawnLive();
+			HudStyle.endHud();
+		});
 		// after the whole HUD: where every element lies now, so the next frame keeps the panels on the screen and off each other
 		// what stands at a place in the world lies under all of the HUD: before everything that is attached behind the game's first element
 		HudElementRegistry.attachElementBefore(VanillaHudElements.MISC_OVERLAYS, id("world_labels"), dev.tim1337.lumio.api.experimental.util.WorldLabels::draw);

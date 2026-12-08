@@ -12,6 +12,8 @@ import dev.tim1337.lumio.config.setting.BooleanSetting;
 import dev.tim1337.lumio.config.setting.ColorSetting;
 import dev.tim1337.lumio.config.setting.EnumSetting;
 import dev.tim1337.lumio.config.setting.FloatSetting;
+import dev.tim1337.lumio.config.setting.NoteSetting;
+import dev.tim1337.lumio.ui.title.OtherMainMenu;
 import dev.tim1337.lumio.config.setting.Setting;
 import dev.tim1337.lumio.config.setting.StringSetting;
 import dev.tim1337.lumio.ui.ScreenTitles;
@@ -196,6 +198,8 @@ public class MenusFeature extends Feature {
 	private final FloatSetting backgroundSpeed = add(new FloatSetting("background_speed", Component.literal("Animation speed"), 1f, 0.2f, 3f, 1), "Background");
 	private final EnumSetting<MainMenu> title = add(new EnumSetting<>(MAIN_MENU_KEY, Component.literal("Main menu"), MainMenu.LIVING_WORLD, MainMenu::displayName,
 		EnumSetting.Style.SEGMENTED), "Main menu");
+	/** Why the main menu is off while another mod or a resource pack provides it; the setting keeps its value. */
+	private final NoteSetting otherMainMenu = add(new NoteSetting("main_menu_elsewhere", () -> "Off: " + OtherMainMenu.name() + " provides the main menu"), "Main menu");
 
 	private final BooleanSetting songCard = add(new BooleanSetting("song_card", Component.literal("Song card"), true), "Main menu");
 	private final EnumSetting<SongPlace> songPlace = add(new EnumSetting<>("song_place", Component.literal("Song card position"), SongPlace.BOTTOM_RIGHT, SongPlace::displayName, EnumSetting.Style.DROPDOWN), "Main menu");
@@ -276,6 +280,7 @@ public class MenusFeature extends Feature {
 		lastServerName.visibleWhen(() -> false);
 		lastServerIp.visibleWhen(() -> false);
 		// the startup transition and the own lists belong to the Living world menu
+		otherMainMenu.visibleWhen(() -> OtherMainMenu.name() != null);
 		startup.visibleWhen(() -> title.get() == MainMenu.LIVING_WORLD);
 		listStyle.visibleWhen(() -> title.get() == MainMenu.LIVING_WORLD);
 		addResetButton();
@@ -343,7 +348,7 @@ public class MenusFeature extends Feature {
 
 	/** @return whether the mod's main menu replaces the vanilla one */
 	public boolean titleActive() {
-		return isEnabled() && title.get() == MainMenu.LIVING_WORLD && !Minecraft.getInstance().isDemo();
+		return isEnabled() && title.get() == MainMenu.LIVING_WORLD && !Minecraft.getInstance().isDemo() && OtherMainMenu.name() == null;
 	}
 
 	/** @return the main menu that is set, whether or not the feature is on */
@@ -371,7 +376,7 @@ public class MenusFeature extends Feature {
 
 	/** @return whether the main menu and the world and server screens get the animated background instead of the panorama */
 	public boolean backgroundActive() {
-		return isEnabled() && shaderBackground.get() && Minecraft.getInstance().level == null;
+		return isEnabled() && shaderBackground.get() && Minecraft.getInstance().level == null && !OtherMainMenu.providedElsewhere(Minecraft.getInstance().gui.screen());
 	}
 
 
@@ -463,7 +468,7 @@ public class MenusFeature extends Feature {
 
 	/** @return whether the server and world lists are drawn as cards */
 	public boolean listsActive() {
-		return isEnabled() && lists.get();
+		return isEnabled() && lists.get() && !OtherMainMenu.providedElsewhere(Minecraft.getInstance().gui.screen());
 	}
 
 	/** @return whether buttons on out-of-world screens use the menu style */
@@ -474,6 +479,10 @@ public class MenusFeature extends Feature {
 		Minecraft client = Minecraft.getInstance();
 		// every menu of the game takes the mod's buttons, in a world too; what is part of playing keeps its own look
 		Screen screen = client.gui.screen();
+		// a main menu another mod or a resource pack provides keeps its own look completely
+		if (OtherMainMenu.providedElsewhere(screen)) {
+			return false;
+		}
 		return client.level == null || screen != null && !ScreenTitles.partOfPlaying(screen);
 	}
 }

@@ -3,7 +3,9 @@
 // The colors of the Colored theme: thirteen soft fields of color over a dark base, for the whole screen, at a small size. See ColoredFlow.
 //   three texels per field: its color, its place (two numbers of 16 bits), and its size (a share of the screen's height, up to 2, in 16 bits)
 //   then the base's color, and the shape of the screen (width by height, up to 4)
-//   then how fast fields fall off, how long they are across, and how clear their edges are
+//   then how fast fields fall off, how long they are across, and how clear their edges are, with 255 as its alpha when the row was written
+// The texture has two rows: the quad's red says which has this frame's values. A row that came empty is passed over for the other, the values
+// before; with neither, nothing is drawn, and the texture keeps the colors of the frame before.
 
 uniform sampler2D Sampler0;
 
@@ -23,8 +25,10 @@ const float PLACE_FROM = -1.0;
 const float PLACE_RANGE = 3.0;
 const float MOST_RADIUS = 2.0;
 
+int row = 0;
+
 vec4 parameter(int texel) {
-    return texelFetch(Sampler0, ivec2(texel, 0), 0) * 255.0;
+    return texelFetch(Sampler0, ivec2(texel, row), 0) * 255.0;
 }
 
 float placeOf(float low, float high) {
@@ -32,6 +36,13 @@ float placeOf(float low, float high) {
 }
 
 void main() {
+    row = vertexColor.r > 0.5 ? 1 : 0;
+    if (parameter(FIELDS * 3 + 1).a < 254.5) {
+        row = 1 - row;
+        if (parameter(FIELDS * 3 + 1).a < 254.5) {
+            discard;
+        }
+    }
     vec4 baseTexel = parameter(FIELDS * 3);
     vec4 mood = parameter(FIELDS * 3 + 1) / 255.0;
     float fall = mood.r * MOST_FALL;

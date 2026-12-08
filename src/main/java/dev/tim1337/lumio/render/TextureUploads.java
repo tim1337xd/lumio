@@ -20,10 +20,15 @@ public final class TextureUploads {
 
 	/** Sends a whole picture into a level of a texture, at its top left; the picture has the texture's format. */
 	public static void write(GpuTexture texture, NativeImage image, int level) {
+		writeRow(texture, image, level, 0);
+	}
+
+	/** Sends a whole picture into a level of a texture, at the left edge and this row; the picture has the texture's format. */
+	public static void writeRow(GpuTexture texture, NativeImage image, int level, int row) {
 		int width = image.getWidth();
 		int height = image.getHeight();
 		CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
 		GpuBufferSlice bytes = encoder.transientMemory().uploadStaging(image.getPixelBytes(), texture.getFormat().blockSize(), GpuBuffer.USAGE_COPY_SRC);
-		encoder.copyBufferToTexture(bytes, 0, 0, width, height, texture, 0, 0, width, height, level, 0);
+		encoder.copyBufferToTexture(bytes, 0, 0, width, height, texture, 0, row, width, height, level, 0);
 	}
 }

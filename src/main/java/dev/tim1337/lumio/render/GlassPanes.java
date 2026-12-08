@@ -75,7 +75,10 @@ public final class GlassPanes {
 	private static final int LUT_SIZE = UiGlow.TABLE_SIZE;
 	private static final int FRAME_TEXEL = 2 * LUT_SIZE;
 	private static final int FIRST_PANE_TEXEL = FRAME_TEXEL + 1;
-	private static final int MAX_PANES = 120;
+	/** Places in the texture; a pane's neighbours are noted in a byte, so fewer than 255. A pane beyond them is drawn with its body only. */
+	private static final int MAX_PANES = 250;
+	/** Marks a pane's texels and the frame's texel as written, in their red byte: the shader finds what holds zeros or never came. */
+	private static final int WRITTEN = 0xA5;
 	private static final int TEXTURE_TEXELS = FIRST_PANE_TEXEL + MAX_PANES * TEXELS_PER_PANE;
 
 	// pane flags, stored in the parameter texture
@@ -123,8 +126,9 @@ public final class GlassPanes {
 	private static final RenderPipeline PIPELINE = ModPipelines.registerForStartup(
 		RenderPipeline.builder(RenderPipelines.GUI_TEXTURED_SNIPPET)
 			.withLocation(Lumio.id("pipeline/gui_glass"))
-			.withVertexShader(Lumio.id("core/silhouette"))
+			.withVertexShader(Lumio.id("core/gui_glass"))
 			.withFragmentShader(Lumio.id("core/gui_glass"))
+			.withVertexBinding(0, GlassPaneState.FORMAT)
 			.withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler1").withSampler("Sampler2").build())
 			.build()
 	);
@@ -185,6 +189,7 @@ public final class GlassPanes {
 	private static boolean stopRequested;
 	private static boolean failed;
 	private static boolean dirty;
+	private static boolean overflowLogged;
 	private static boolean captured;
 	/** Framebuffer size of the current frame; panes write their texels as they are added, so each pane has a fixed slot in the texture. */
 	private static int lastWidth;
@@ -257,6 +262,11 @@ public final class GlassPanes {
 		return PIPELINE;
 	}
 
+	/** @return the row of the parameter texture with this frame's values; the other row has the ones before, for a pane whose row came empty */
+	static int parameterRow() {
+		return parameters == null ? 0 : parameters.row();
+	}
+
 	/** @return whether shader glass is active: the setting is on, the shaders compiled, and something is being drawn */
 	public static boolean active() {
 		MenuFeature menu = ModFeatures.MENU;
@@ -283,11 +293,26 @@ public final class GlassPanes {
 	private static final float[] GLOW_RECTS = new float[MAX_PANES * 4];
 	/** Whether each pane is one of the HUD's (true) or a screen's: their glows are drawn in different passes, so they never merge. */
 	private static final boolean[] PANE_IN_HUD = new boolean[MAX_PANES];
+	/** How often the HUD began in this frame, and the frame's state when it first began (see {@link #hudBegins}). */
+	private static int hudRuns;
+	private static int hudMarkCount;
+	private static int hudMarkRegions;
+	private static int hudMarkCover;
+	private static float hudMarkBlur;
+	private static boolean hudMarkBackdrop;
+	private static boolean hudMarkStop;
 	private static final int[] NEIGHBORS = new int[GlowNeighbors.MOST];
+	/** The HUD panes a window over them hides completely: their glass and glow are left out, as nothing of them would be seen. */
+	private static final PaneCover COVER = new PaneCover();
+
+	/** @return whether a window drawn over this HUD pane hides it completely; asked while the frame is drawn, when all its panes are known */
+	static boolean hidden(int cover) {
+		return cover != PaneCover.NONE && COVER.hidden(cover);
+	}
 
 	/** Puts a pane's outside in the frame's pass, which is added before the first one, so that all that follows lies over it. */
-	private static void addOutside(GuiGraphicsExtractor graphics, Minecraft client, float x0, float y0, float x1, float y1, int index, float fade, Matrix3x2f pose,
-		GpuSampler linear, GpuSampler nearest) {
+	private static void addOutside(GuiGraphicsExtractor graphics, Minecraft client, float x0, float y0, float x1, float y1, GlassPaneState.Body body, Matrix3x2f pose,
+		int cover, GpuSampler linear, GpuSampler nearest) {
 		java.util.List<GlowPassState.Quad> pass = HudStyle.inHud() ? HUD_OUTSIDE : SCREEN_OUTSIDE;
 		if (pass.isEmpty()) {
 			// the Colored theme's colors if they are there: the other panes do not read them
@@ -295,11 +320,38 @@ public final class GlassPanes {
 			ScreenRectangle screen = new ScreenRectangle(0, 0, client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight());
 			graphics.guiRenderState.addGuiElement(new GlowPassState(pass, screen, new TextureSetup(first, levels[0].getColorTextureView(), parameters.view(), linear, linear, nearest)));
 		}
-		pass.add(new GlowPassState.Quad(x0, y0, x1, y1, index, fade, pose));
+		pass.add(new GlowPassState.Quad(x0, y0, x1, y1, body, pose, cover));
+	}
+
+	/**
+	 * The HUD begins. A mod may run the HUD a second time in one frame and drop what the first run submitted (Gnetum does, in the frames it catches up
+	 * after a screen opened or closed): the second run then starts from the frame's state as it was before the first, so its panes get their own split
+	 * and their own glow pass, and the dropped panes count neither as neighbours of the glow nor as panes a window hides. Without such a mod the HUD
+	 * runs once a frame and only the mark is taken.
+	 */
+	public static void hudBegins() {
+		if (hudRuns++ == 0) {
+			hudMarkCount = count;
+			hudMarkRegions = regions;
+			hudMarkCover = COVER.panes();
+			hudMarkBlur = paneBlur;
+			hudMarkBackdrop = wantsBackdrop;
+			hudMarkStop = stopRequested;
+			return;
+		}
+		java.util.Arrays.fill(GLOW_RECTS, hudMarkCount * 4, count * 4, 0f);
+		count = hudMarkCount;
+		regions = hudMarkRegions;
+		COVER.rewind(hudMarkCover);
+		paneBlur = hudMarkBlur;
+		wantsBackdrop = hudMarkBackdrop;
+		stopRequested = hudMarkStop;
+		HUD_OUTSIDE.clear();
 	}
 
 	/** Called at the start of every frame, before extraction: drops the panes of the previous frame. */
 	public static void newFrame() {
+		hudRuns = 0;
 		long now = System.nanoTime();
 		frameSeconds = lastFrame == 0 ? 0f : Math.min(0.25f, (now - lastFrame) / 1_000_000_000f);
 		lastFrame = now;
@@ -313,6 +365,9 @@ public final class GlassPanes {
 		stopRequested = false;
 		gameBlurTimed = false;
 		windowField = null;
+		Minecraft client = Minecraft.getInstance();
+		RenderTarget main = client.gameRenderer != null ? client.gameRenderer.mainRenderTarget() : null;
+		COVER.clear(main != null ? main.width : 0, main != null ? main.height : 0);
 		ColoredFlow.newFrame();
 	}
 
@@ -434,9 +489,10 @@ public final class GlassPanes {
 	 * @param fade pane opacity, from 0 to 1
 	 */
 	public static void pane(Ui ui, int x, int y, int width, int height, float radius, float fade, Style style) {
-		if (!active() || width <= 0 || height <= 0 || count >= MAX_PANES) {
+		if (!active() || width <= 0 || height <= 0) {
 			return;
 		}
+		HudCaches.drawnLive();
 		Minecraft client = Minecraft.getInstance();
 		RenderTarget main = client.gameRenderer.mainRenderTarget();
 		try {
@@ -490,31 +546,25 @@ public final class GlassPanes {
 		}
 
 		Level level = level();
-		int index = count++;
-		int base = FIRST_PANE_TEXEL + index * TEXELS_PER_PANE;
-		ParameterTexture p = parameters;
-		set16(p, base, px + 32768f, bottom + 32768f);
-		set16(p, base + 1, pw, ph);
 		float r = Math.min(radius * pixels, Math.min(pw, ph) / 2f);
-		setPacked(p, base + 2, r * 8f, Mth.clamp(style.blur(), 0f, 1f), fade);
-		p.set(base + 3, style.tint() >> 16 & 0xFF, style.tint() >> 8 & 0xFF, style.tint() & 0xFF, ParameterTexture.unit(style.tintAlpha()));
-		p.set(base + 4, ParameterTexture.unit(style.edgeLight()), ParameterTexture.unit(level.refraction ? style.refraction() : 0f), ParameterTexture.unit(level.fringes ? style.dispersion() : 0f),
-			ParameterTexture.unit(style.shadow()));
-		p.set(base + 5, Math.min(255, Math.round(style.shadowSpread() * pixels)), Math.min(255, Math.round(style.glowSpread() * pixels)), ParameterTexture.unit(style.glow()), style.flags() & 0xFF);
-		p.set(base + 6, style.lineRgb() >> 16 & 0xFF, style.lineRgb() >> 8 & 0xFF, style.lineRgb() & 0xFF, Math.min(255, Math.round(style.thickness() * pixels)));
-		p.set(base + 7, style.accentRgb() >> 16 & 0xFF, style.accentRgb() >> 8 & 0xFF, style.accentRgb() & 0xFF, ParameterTexture.unit(style.lit()));
-		p.set(base + 8, ParameterTexture.unit(sees ? brightness(index, pw, ph, px, bottom) : NEUTRAL_BRIGHTNESS), readbackFailed ? 255 : 0, ParameterTexture.unit(style.flowShare()), (style.flags() & FLAG_COLORED) != 0 ? ParameterTexture.unit(ColoredFlow.grain()) : ParameterTexture.unit(paneSaturation()));
-		set16(p, base + 9, main.width, main.height);
 		// where the Colored field lies for this pane: a HUD panel's own, or from a menu's window on, in the window, or else on the screen
 		if ((style.flags() & FLAG_COLORED) != 0 && (style.flags() & FLAG_WINDOW) != 0 && !rimOnly && !HudStyle.inHud() && windowField == null) {
 			windowField = ColoredFieldSpace.ofWindow(px, bottom, pw, ph, main.width, main.height);
 		}
-		float[] field = (style.flags() & FLAG_COLORED) != 0 && HudStyle.inHud() ? ColoredFlow.hudField(px, bottom, pw, ph, main.width, main.height) : windowField;
-		set16(p, base + 11, (field == null ? 0f : field[0]) + 32768f, (field == null ? 0f : field[1]) + 32768f);
-		set16(p, base + 12, field == null ? main.width : field[2], field == null ? main.height : field[3]);
-		dirty = true;
-		PANE_IN_HUD[index] = HudStyle.inHud();
-		if (behind) {
+		boolean slot = count < MAX_PANES;
+		if (!slot && !overflowLogged) {
+			overflowLogged = true;
+			Logs.info("More than {} glass panes in one frame: the ones after them are drawn without their glow and edge light", MAX_PANES);
+		}
+		int index = slot ? count++ : GlassPaneState.NO_SLOT;
+		// what the body is made of goes with the quad, so the pane is drawn whatever the texture holds in this frame; the texels below are its edge, glow and the rest
+		GlassPaneState.Body body = new GlassPaneState.Body(index, style.flags() & 0xFF, ParameterTexture.unit(style.tintAlpha()) << 24 | style.tint() & 0xFFFFFF, fade,
+			Mth.clamp(style.blur(), 0f, 1f), style.flowShare(), Math.round(px), Math.round(bottom), Math.round(pw), Math.round(ph), Math.round(r * 8f) / 8f);
+		if (slot) {
+			writeTexels(index, style, level, px, bottom, pw, ph, r, fade, pixels, sees, main);
+			PANE_IN_HUD[index] = HudStyle.inHud();
+		}
+		if (behind && slot) {
 			float outside = (outsideReach + 1f) * pixels;
 			GLOW_RECTS[index * 4] = px - outside;
 			GLOW_RECTS[index * 4 + 1] = bottom - outside;
@@ -529,6 +579,8 @@ public final class GlassPanes {
 				main.height);
 		}
 
+		int cover = noteCover(rimOnly, scissor, body, px, bottom, pw, ph, (outsideReach + 1f) * pixels);
+
 		GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 		GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
 		// with the colors, the first texture is theirs: nothing of a colored pane needs the sharp picture
@@ -538,10 +590,51 @@ public final class GlassPanes {
 			ColoredFlow.wanted();
 		}
 		TextureSetup textures = new TextureSetup(first, levels[0].getColorTextureView(), parameters.view(), linear, linear, nearest);
-		if (behind) {
-			addOutside(graphics, client, x - outsideReach - 1f, y - outsideReach - 1f, x + width + outsideReach + 1f, y + height + outsideReach + 1f, index, fade, pose, linear, nearest);
+		if (behind && slot) {
+			addOutside(graphics, client, x - outsideReach - 1f, y - outsideReach - 1f, x + width + outsideReach + 1f, y + height + outsideReach + 1f, body, pose, cover, linear, nearest);
 		}
-		graphics.guiRenderState.addGuiElement(new GlassPaneState(x0, y0, x1, y1, index, asBackdrop ? GlassPaneState.BACKDROP : behind ? GlassPaneState.INSIDE : GlassPaneState.WHOLE, fade, pose, scissor, bounds, textures));
+		graphics.guiRenderState.addGuiElement(new GlassPaneState(x0, y0, x1, y1, body, asBackdrop ? GlassPaneState.BACKDROP : behind ? GlassPaneState.INSIDE : GlassPaneState.WHOLE, pose, scissor, bounds, textures, cover));
+	}
+
+	/**
+	 * Notes a pane for finding the HUD panes a window hides: a HUD pane with all it draws around it (as its quad reaches), and a screen's pane that
+	 * is solid inside, which every pane but an edge line is: it shows the picture taken at the split, the colors and its tint, never what lies
+	 * under it. A HUD pane drawn before the split is in that picture, so it is noted as one nothing can hide. A clipped window is not noted.
+	 *
+	 * @return the HUD pane's number for {@link #hidden}, or {@link PaneCover#NONE}
+	 */
+	private static int noteCover(boolean rimOnly, ScreenRectangle scissor, GlassPaneState.Body body, float px, float bottom, float pw, float ph,
+		float outside) {
+		if (HudStyle.inHud() && !asBackdrop) {
+			return COVER.pane(px - outside, bottom - outside, px + pw + outside, bottom + ph + outside, stopRequested);
+		}
+		if (!rimOnly && scissor == null) {
+			COVER.window(px, bottom, px + pw, bottom + ph, asBackdrop ? 0f : body.radius(), body.fade());
+		}
+		return PaneCover.NONE;
+	}
+
+	/** Writes a pane's texels: its place again (for the glows of its neighbours), its edge, shadow, glow, the brightness behind it and its Colored field. */
+	private static void writeTexels(int index, Style style, Level level, float px, float bottom, float pw, float ph, float r, float fade, float pixels, boolean sees,
+		RenderTarget main) {
+		int base = FIRST_PANE_TEXEL + index * TEXELS_PER_PANE;
+		ParameterTexture p = parameters;
+		set16(p, base, px + 32768f, bottom + 32768f);
+		set16(p, base + 1, pw, ph);
+		setPacked(p, base + 2, r * 8f, Mth.clamp(style.blur(), 0f, 1f), fade);
+		p.set(base + 3, style.tint() >> 16 & 0xFF, style.tint() >> 8 & 0xFF, style.tint() & 0xFF, ParameterTexture.unit(style.tintAlpha()));
+		p.set(base + 4, ParameterTexture.unit(style.edgeLight()), ParameterTexture.unit(level.refraction ? style.refraction() : 0f), ParameterTexture.unit(level.fringes ? style.dispersion() : 0f),
+			ParameterTexture.unit(style.shadow()));
+		p.set(base + 5, Math.min(255, Math.round(style.shadowSpread() * pixels)), Math.min(255, Math.round(style.glowSpread() * pixels)), ParameterTexture.unit(style.glow()), style.flags() & 0xFF);
+		p.set(base + 6, style.lineRgb() >> 16 & 0xFF, style.lineRgb() >> 8 & 0xFF, style.lineRgb() & 0xFF, Math.min(255, Math.round(style.thickness() * pixels)));
+		p.set(base + 7, style.accentRgb() >> 16 & 0xFF, style.accentRgb() >> 8 & 0xFF, style.accentRgb() & 0xFF, ParameterTexture.unit(style.lit()));
+		p.set(base + 8, ParameterTexture.unit(sees ? brightness(index, pw, ph, px, bottom) : NEUTRAL_BRIGHTNESS), readbackFailed ? 255 : 0, ParameterTexture.unit(style.flowShare()), (style.flags() & FLAG_COLORED) != 0 ? ParameterTexture.unit(ColoredFlow.grain()) : ParameterTexture.unit(paneSaturation()));
+		// the mark that this pane's texels were written: the shader takes them only with it, and only for a pane of the size they were written for
+		p.set(base + 9, WRITTEN, 0, 0, 255);
+		float[] field = (style.flags() & FLAG_COLORED) != 0 && HudStyle.inHud() ? ColoredFlow.hudField(px, bottom, pw, ph, main.width, main.height) : windowField;
+		set16(p, base + 11, (field == null ? 0f : field[0]) + 32768f, (field == null ? 0f : field[1]) + 32768f);
+		set16(p, base + 12, field == null ? main.width : field[2], field == null ? main.height : field[3]);
+		dirty = true;
 	}
 
 	/**
@@ -640,6 +733,8 @@ public final class GlassPanes {
 		int[] brightness = UiGlow.coloredBrightness();
 		// the first brightness texel's red says whether panes of the Colored theme glow in its colors (255) or in the glow colors (0)
 		int themeGlow = UiGlow.themeGlow() ? 255 : 0;
+		// the frame's mark: the glow's colors in this row were written
+		parameters.set(FRAME_TEXEL, WRITTEN, 0, 0, 255);
 		for (int i = 0; i < LUT_SIZE; i++) {
 			int color = table == null ? 0 : table[i];
 			parameters.set(i, color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF, color >>> 24);
@@ -658,7 +753,7 @@ public final class GlassPanes {
 	/** Creates the backdrop textures for the screen size and quality, and the parameter texture once; rebuilt only when either changes. */
 	private static void ensureResources(RenderTarget main) {
 		if (parameters == null) {
-			parameters = new ParameterTexture("glass_parameters", TEXTURE_TEXELS);
+			parameters = ParameterTexture.alternating("glass_parameters", TEXTURE_TEXELS);
 			// precompile now so a shader the driver rejects is detected immediately rather than mid-frame
 			if (!ModPipelines.compiles(PIPELINE) || !ModPipelines.compiles(BLUR_PIPELINE)) {
 				throw new IllegalStateException("the shaders of the glass were not compiled");

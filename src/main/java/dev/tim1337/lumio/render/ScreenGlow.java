@@ -44,7 +44,42 @@ public final class ScreenGlow {
 	/** A glow reaches this much further than an outline of the same width. */
 	private static final float GLOW_REACH = 2.5f;
 
-	private record Slot(PictureTexture texture, RenderType glow) {
+	private record Slot(PictureTexture texture, RenderType glow, Made made) {
+	}
+
+	/**
+	 * What a slot's texture was last made from, and where its quad went. While the item, its pose, the camera and the look stay the same (a screen is
+	 * open, the player stands still) the texture is still right: the work and the upload are skipped, only the quad is drawn again.
+	 */
+	private static final class Made {
+		final Matrix4f pose = new Matrix4f();
+		final Vector3f right = new Vector3f();
+		final Vector3f up = new Vector3f();
+		final Vector3f forward = new Vector3f();
+		List<BakedQuad> quads;
+		OutlineStyle style;
+		boolean gui;
+		boolean valid;
+		float left;
+		float top;
+		float cell;
+		float depth;
+
+		boolean same(Matrix4f pose, Vector3f right, Vector3f up, Vector3f forward, List<BakedQuad> quads, OutlineStyle style, boolean gui) {
+			return valid && quads == this.quads && gui == this.gui && style.equals(this.style) && pose.equals(this.pose) && right.equals(this.right)
+				&& up.equals(this.up) && forward.equals(this.forward);
+		}
+
+		void keep(Matrix4f pose, Vector3f right, Vector3f up, Vector3f forward, List<BakedQuad> quads, OutlineStyle style, boolean gui) {
+			this.pose.set(pose);
+			this.right.set(right);
+			this.up.set(up);
+			this.forward.set(forward);
+			this.quads = quads;
+			this.style = style;
+			this.gui = gui;
+			valid = true;
+		}
 	}
 
 	/** Per-frame work buffers, reused: the arrays are large, and reallocating them every frame would load the garbage collector. */
@@ -89,7 +124,7 @@ public final class ScreenGlow {
 				Identifier id = Lumio.id("screen_glow/" + i);
 				PictureTexture texture = new PictureTexture(() -> "Lumio " + id, new NativeImage(NativeImage.Format.RGBA, SIZE, SIZE, true));
 				Minecraft.getInstance().getTextureManager().register(id, texture);
-				slots[i] = new Slot(texture, OutlineRenderTypes.glow(id));
+				slots[i] = new Slot(texture, OutlineRenderTypes.glow(id), new Made());
 			}
 		}
 		return slots;
@@ -113,6 +148,15 @@ public final class ScreenGlow {
 			up = new Vector3f(camera.upVector());
 			forward = new Vector3f(camera.forwardVector());
 		}
+
+		// the same item seen the same way as when this slot's texture was made: the texture is still right, only its quad is drawn
+		int tint = Math.round(style.opacity() * 255f) << 24 | (style.kind() == OutlineKind.NEON ? 0xFFFFFF : style.rgb());
+		Made made = slot.made();
+		if (made.same(pose, right, up, forward, quads, style, gui)) {
+			quad(consumer, identity, right, up, forward, made.left, made.top, made.cell, made.depth, tint, gui);
+			return;
+		}
+		made.valid = false;
 
 		Shapes shapes = new Shapes(right, up, forward, gui);
 		if (flat != null) {
@@ -154,9 +198,18 @@ public final class ScreenGlow {
 
 		// A camera-facing quad behind the whole item. Along any line of sight the visible glow then matches what it was computed for.
 		float depth = shapes.depthMax + blockLength / ITEM_SIZE * 0.5f;
+		made.keep(pose, right, up, forward, quads, style, gui);
+		made.left = left;
+		made.top = top;
+		made.cell = cell;
+		made.depth = depth;
+		quad(consumer, identity, right, up, forward, left, top, cell, depth, tint, gui);
+	}
+
+	/** The rim light bakes its colors into the texture (the line is lighter than the surrounding light); the others are tinted by {@code tint}. */
+	private static void quad(VertexConsumer consumer, PoseStack.Pose identity, Vector3f right, Vector3f up, Vector3f forward, float left, float top,
+							 float cell, float depth, int tint, boolean gui) {
 		float inner = 2f / SIZE;
-		// the rim light bakes its colors into the texture (the line is lighter than the surrounding light); the others are tinted
-		int tint = Math.round(style.opacity() * 255f) << 24 | (style.kind() == OutlineKind.NEON ? 0xFFFFFF : style.rgb());
 		corner(consumer, identity, right, up, forward, left, top, cell, inner, inner, depth, tint, gui);
 		corner(consumer, identity, right, up, forward, left, top, cell, 1f - inner, inner, depth, tint, gui);
 		corner(consumer, identity, right, up, forward, left, top, cell, 1f - inner, 1f - inner, depth, tint, gui);

@@ -1,3 +1,10 @@
+## 1.0.0-beta.4 | 2026-12-08
+> Fourth beta: steadier glass, other mods' menus left alone.
+* Better performance with the inventory or a menu open
+* Another mod's or a resource pack's main menu is left as it is
+! Panel and menu backgrounds no longer flicker or go missing on some graphics cards and next to mods that cache the HUD
+! Buttons in other mods' menus no longer lose their text
+
 ## 1.0.0-beta.3 | 2026-12-06
 > Third beta: a Plain HUD theme and keys on mouse buttons.
 # highlight

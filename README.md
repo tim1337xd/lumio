@@ -6,7 +6,7 @@ A calm, good-looking Minecraft: sky, music with lyrics, menus and HUD in one cli
 
 ![Minecraft 26.2 · 26.3](https://img.shields.io/badge/Minecraft-26.2_·_26.3-6d28d9?style=flat-square)
 ![Loader Fabric](https://img.shields.io/badge/Loader-Fabric-6d28d9?style=flat-square)
-![Version 1.0.0 Beta 3](https://img.shields.io/badge/Version-1.0.0_Beta_3-6d28d9?style=flat-square)
+![Version 1.0.0 Beta 4](https://img.shields.io/badge/Version-1.0.0_Beta_4-6d28d9?style=flat-square)
 ![License GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-6d28d9?style=flat-square)
 
 **[Download from GitHub Releases](https://github.com/tim1337xd/Lumio/releases)** · [SkyBlock add-on](https://github.com/tim1337xd/Lumio-SkyBlock) · [Changelog](CHANGELOG.md)
@@ -114,10 +114,10 @@ asks for your ping with the game's own request. Nothing hidden is shown, such as
 ## Questions
 
 <details>
-<summary><b>Does it work with Sodium and Iris?</b></summary>
+<summary><b>Does it work with Sodium, Iris and Gnetum?</b></summary>
 
-Sodium: yes, Lumio is played with Sodium every day, and its video settings open from Lumio's options. Iris has not been tested yet; tell us
-how it goes.
+Sodium: yes, Lumio is played with Sodium every day, and its video settings open from Lumio's options. Gnetum: yes; the parts of the HUD with
+Lumio's glass are drawn in every frame, the rest stays as Gnetum keeps it. Iris has not been tested yet; tell us how it goes.
 </details>
 
 <details>

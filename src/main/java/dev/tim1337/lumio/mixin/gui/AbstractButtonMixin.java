@@ -33,6 +33,9 @@ public abstract class AbstractButtonMixin {
 	private Spring lumio$hover;
 	@Unique
 	private Spring lumio$press;
+	/** The glass of this button drew its label in this frame, so the game's own is left out. */
+	@Unique
+	private boolean lumio$labelDrawn;
 	/** How strong the ring of the keyboard's focus is, and how far a switching button's value is from the menu color toward white. */
 	@Unique
 	private static final float FOCUS_RING = 0.9f;
@@ -95,13 +98,18 @@ public abstract class AbstractButtonMixin {
 			ui.textCentered(ui.fit(label, Math.max(8, width - 14)), x + width / 2, y + height / 2, text);
 		}
 		pose.popMatrix();
+		lumio$labelDrawn = true;
 		ci.cancel();
 	}
 
-	/** Skips the vanilla label, which was already drawn in the menu font. */
+	/**
+	 * Skips the vanilla label when it was already drawn in the menu font with the glass above. A button that draws its own background (another mod's, such
+	 * as a modpack's menu with its own sprites) never reaches the glass, and keeps the game's label.
+	 */
 	@Inject(method = "extractDefaultLabel", at = @At("HEAD"), cancellable = true)
 	private void lumio$labelDone(ActiveTextCollector collector, CallbackInfo ci) {
-		if (ModFeatures.MENUS.buttonsActive()) {
+		if (lumio$labelDrawn) {
+			lumio$labelDrawn = false;
 			ci.cancel();
 		}
 	}

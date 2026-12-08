@@ -16,17 +16,20 @@ import java.util.List;
  */
 public record GlowPassState(List<Quad> quads, ScreenRectangle bounds, TextureSetup textureSetup) implements GuiElementRenderState {
 	/** The outside of one pane: as far as its shadow and glow reach. */
-	public record Quad(float x0, float y0, float x1, float y1, int index, float fade, Matrix3x2f pose) {
+	public record Quad(float x0, float y0, float x1, float y1, GlassPaneState.Body body, Matrix3x2f pose, int cover) {
 	}
 
 	@Override
 	public void buildVertices(VertexConsumer consumer) {
 		for (Quad quad : quads) {
-			int color = Math.round(Math.clamp(quad.fade, 0f, 1f) * 255f) << 24 | 0xFFFFFF;
-			consumer.addVertexWith2DPose(quad.pose, quad.x0, quad.y0).setUv(quad.index, GlassPaneState.OUTSIDE).setColor(color);
-			consumer.addVertexWith2DPose(quad.pose, quad.x0, quad.y1).setUv(quad.index, GlassPaneState.OUTSIDE).setColor(color);
-			consumer.addVertexWith2DPose(quad.pose, quad.x1, quad.y1).setUv(quad.index, GlassPaneState.OUTSIDE).setColor(color);
-			consumer.addVertexWith2DPose(quad.pose, quad.x1, quad.y0).setUv(quad.index, GlassPaneState.OUTSIDE).setColor(color);
+			if (GlassPanes.hidden(quad.cover)) {
+				quad.body.hidden(consumer, quad.pose, quad.x0, quad.y0);
+				continue;
+			}
+			quad.body.corner(consumer, quad.pose, quad.x0, quad.y0, GlassPaneState.OUTSIDE);
+			quad.body.corner(consumer, quad.pose, quad.x0, quad.y1, GlassPaneState.OUTSIDE);
+			quad.body.corner(consumer, quad.pose, quad.x1, quad.y1, GlassPaneState.OUTSIDE);
+			quad.body.corner(consumer, quad.pose, quad.x1, quad.y0, GlassPaneState.OUTSIDE);
 		}
 	}
 

@@ -200,6 +200,11 @@ public abstract class Control {
 		return true;
 	}
 
+	/** @return whether a text field of the control has the focus now, so typed characters are asked for */
+	public boolean typing() {
+		return wantsKeyboard() && takesText();
+	}
+
 	/** @return whether Tab goes into the control, which then works with the keyboard ({@link #takeKeys}) */
 	public boolean tabStop() {
 		return false;

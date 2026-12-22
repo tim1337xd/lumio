@@ -281,6 +281,11 @@ public final class ColorSlotsControl extends Control {
 	}
 
 	@Override
+	public boolean typing() {
+		return open >= 0 && picker.typing();
+	}
+
+	@Override
 	public boolean keyPressed(int key, int modifiers) {
 		if (open < 0) {
 			return false;

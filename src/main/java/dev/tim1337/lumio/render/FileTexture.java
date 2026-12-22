@@ -40,6 +40,14 @@ public final class FileTexture extends SimpleTexture {
 		texture = device.createTexture(() -> resourceId().toString(), GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, GpuFormat.RGBA8_UNORM,
 			image.getWidth(), image.getHeight(), 1, 1);
 		textureView = device.createTextureView(texture);
-		TextureUploads.write(texture, image, 0);
+		if (!TextureUploads.write(texture, image, 0)) {
+			// the picture is closed after this
+			NativeImage kept = new NativeImage(image.format(), image.getWidth(), image.getHeight(), false);
+			kept.copyFrom(image);
+			TextureUploads.later(texture, () -> {
+				TextureUploads.write(texture, kept, 0);
+				kept.close();
+			});
+		}
 	}
 }

@@ -2,6 +2,16 @@
 
 The in-game changelog (Settings → About) is generated from `src/main/resources/assets/lumio/changelog.txt`.
 
+## 1.0.0-beta.5 (2026-12-22)
+
+### Fixed
+- The game no longer crashes on 26.3 when the first world of a session has no sky like the overworld's (the Nether, the End, or a server's lobby of that kind): the game has worked out no sky color then, and Lumio read it all the same, with its Sky on or off. The sky is now left as the game has it until there is one.
+- The game no longer crashes in the first frame of a world next to Polydium (26.3 with Vulkan), which draws the sky after the terrain, where Lumio's sky cannot make its pictures. While Lumio's sky is on, Polydium is asked to leave the sky in its place, so both work; and nothing of Lumio sends a picture to the graphics card any more while another mod is in the middle of drawing.
+- The game no longer stops while starting next to ImmediatelyFast 1.17.2: that version speeds up the same part of the HUD drawing as Lumio does, in the same place, and only one of the two can take it. Lumio now leaves it to ImmediatelyFast when it is there (and keeps its own speedup without it or with that ImmediatelyFast feature off).
+- With the Inventory screen module off, the player's inventory is the game's own again: once the styled inventory had been open, its slots stayed 5 pixels lower (the hotbar 10) until the next join, so items, clicks and the highlight were beside the slots of the picture. Switched off while the inventory is open, the window's size and place and the recipe book button come back at once too.
+- Typing works on 26.3 in the name of the new waypoint card and in the values and hex codes of the Customize sheet of the Colored theme: there the game only hands on typed characters while a field asks for them on every frame, and these two never did.
+- Zoomify's zoom works next to Lumio: Lumio ended the calculation of the field of view early on every frame, also with the cinematic camera off, so what another mod changes there after it was never reached. Both apply now; a running film keeps its own field of view, also when it starts zoomed in.
+
 ## 1.0.0-beta.4 (2026-12-08)
 
 ### Changed

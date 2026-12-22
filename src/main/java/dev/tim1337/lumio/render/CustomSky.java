@@ -295,6 +295,15 @@ public final class CustomSky {
 	 * screen's target is open.
 	 */
 	public static void prepare(GpuBuffer box, RenderTarget target, float rainBrightness, float starBrightness) {
+		if (!ModFeatures.SKY.drawsSky()) {
+			forgetPrepared();
+			return;
+		}
+		if (RenderPasses.blocks("the sky")) {
+			forgetPrepared();
+			LateSky.foundInsidePass();
+			return;
+		}
 		SkyAutoQuality.frameStart();
 		DebugHooks.passBegin(DebugPass.SKY);
 		try {
@@ -307,10 +316,16 @@ public final class CustomSky {
 		}
 	}
 
-	private static void preparePass(GpuBuffer box, RenderTarget target, float rainBrightness, float starBrightness) {
+	/** Nothing of the sky is drawn in this frame, unless it is made ready after this. */
+	private static void forgetPrepared() {
 		preparedPipeline = null;
 		preparedLayer = null;
 		cloudsPending = false;
+		MoltenSky.forgetPrepared();
+	}
+
+	private static void preparePass(GpuBuffer box, RenderTarget target, float rainBrightness, float starBrightness) {
+		forgetPrepared();
 		// the Molten sky has its own pipelines and is drawn first in the same pass; the other skies leave it alone
 		MoltenSky.prepare(box, target);
 		SkyFeature sky = ModFeatures.SKY;
@@ -435,7 +450,7 @@ public final class CustomSky {
 	}
 
 	private static void drawCloudsOverSkyPass(RenderTarget target) {
-		if (cloudsPending) {
+		if (cloudsPending && !RenderPasses.blocks("the clouds over the sky")) {
 			SkyAutoQuality.begin(SkyAutoQuality.CLOUDS_OVER_SKY);
 			composite(target, CLOUD_SKY_PIPELINE, "Lumio clouds over the sky");
 			SkyAutoQuality.end(SkyAutoQuality.CLOUDS_OVER_SKY);
@@ -457,6 +472,9 @@ public final class CustomSky {
 			return;
 		}
 		cloudsPending = false;
+		if (RenderPasses.blocks("the clouds")) {
+			return;
+		}
 		SkyAutoQuality.begin(SkyAutoQuality.CLOUDS);
 		composite(target, CLOUD_PIPELINE, "Lumio clouds");
 		SkyAutoQuality.end(SkyAutoQuality.CLOUDS);

@@ -1,3 +1,12 @@
+## 1.0.0-beta.5 | 2026-12-22
+> Hotfix: two crashes, shifted inventory slots and typing on 26.3 fixed.
+! The game no longer crashes when the first world you join is the Nether, the End or a lobby like them
+! The game no longer crashes when you join a world next to Polydium (26.3 with Vulkan), and Lumio's sky works there
+! The game starts again next to ImmediatelyFast 1.17.2
+! With the Inventory screen module off, your inventory's slots are in their usual places again @inventory_screen
+! On 26.3 you can type a waypoint's name on its card and values in Customize Colored again
+! Zoomify's zoom works next to Lumio
+
 ## 1.0.0-beta.4 | 2026-12-08
 > Fourth beta: steadier glass, other mods' menus left alone.
 * Better performance with the inventory or a menu open

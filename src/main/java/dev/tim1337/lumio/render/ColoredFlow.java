@@ -317,7 +317,7 @@ public final class ColoredFlow {
 			LOG.frame(wanted, System.nanoTime(), flowSeconds, ColoredMood.rate(menu.coloredSpeed()), screen == null ? "none" : screen.getClass().getSimpleName(), menu.coloredFollowsSong(),
 				ModFeatures.MUSIC == null ? null : ModFeatures.MUSIC.coverPalette(), Arrays.copyOf(SHOWN, LOGGED_FIELDS));
 		}
-		if (!wanted || failed || target == null || !ModPipelines.usable(PIPELINE)) {
+		if (!wanted || failed || target == null || !ModPipelines.usable(PIPELINE) || RenderPasses.blocks("the Colored theme")) {
 			return;
 		}
 		try {

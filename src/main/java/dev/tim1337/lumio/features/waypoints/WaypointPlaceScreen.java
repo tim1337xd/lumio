@@ -92,6 +92,8 @@ public final class WaypointPlaceScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		// its name always has the focus
+		ScreenInput.wantText();
 		long now = System.nanoTime();
 		float delta = lastFrame == 0 ? 0f : Math.min(0.1f, (now - lastFrame) / 1e9f);
 		lastFrame = now;

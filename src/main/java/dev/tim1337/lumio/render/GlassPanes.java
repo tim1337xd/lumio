@@ -827,7 +827,7 @@ public final class GlassPanes {
 
 	private static void capturePass() {
 		// a pipeline that did not compile must never be bound: the driver crashes on the empty one the game binds instead
-		if (failed || sharp == null || regions == 0 || !ModPipelines.usable(BLUR_PIPELINE)) {
+		if (failed || sharp == null || regions == 0 || !ModPipelines.usable(BLUR_PIPELINE) || RenderPasses.blocks("the glass")) {
 			return;
 		}
 		try {

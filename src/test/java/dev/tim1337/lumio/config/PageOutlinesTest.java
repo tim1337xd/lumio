@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import dev.tim1337.lumio.ModFeatures;
 import dev.tim1337.lumio.config.setting.MultiSelectSetting;
+import dev.tim1337.lumio.config.setting.NoteSetting;
 import dev.tim1337.lumio.config.setting.Setting;
 
 import net.minecraft.SharedConstants;
@@ -68,5 +69,13 @@ class PageOutlinesTest {
 			}
 		});
 		assertEquals(List.of(), wrong);
+	}
+
+	/** A row left out of a page's outline never shows, and the check above passes over one that is hidden while the tests run: the Sky's note, which shows only next to another mod. */
+	@Test
+	void theSkysNoteHasAPlaceOnItsPage() {
+		Feature sky = ModFeatures.SKY;
+		Setting<?> note = sky.settings().stream().filter(NoteSetting.class::isInstance).findFirst().orElseThrow();
+		assertNotNull(PageOutlines.of("lumio").get(sky.id()).main().stream().filter(row -> row.key().equals(note.key())).findFirst().orElse(null), "the page never shows " + note.key());
 	}
 }

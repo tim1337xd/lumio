@@ -10,7 +10,9 @@ import dev.tim1337.lumio.config.setting.ColorSetting;
 import dev.tim1337.lumio.config.setting.EnumSetting;
 import dev.tim1337.lumio.config.setting.FloatSetting;
 import dev.tim1337.lumio.config.setting.MultiSelectSetting;
+import dev.tim1337.lumio.config.setting.NoteSetting;
 import dev.tim1337.lumio.config.setting.StringSetting;
+import dev.tim1337.lumio.render.LateSky;
 import dev.tim1337.lumio.menu.MenuFeature;
 
 import com.google.gson.JsonObject;
@@ -184,6 +186,8 @@ public class SkyFeature extends Feature {
 	private static final float WIND_BLOCKS_PER_SECOND = 9f;
 	private static final float FOLLOW_COLOR_SECONDS = 1.2f;
 
+	/** Why the sky is off next to a mod that draws it; the switch keeps its value. */
+	private final NoteSetting skyElsewhere = add(new NoteSetting("sky_elsewhere", () -> "Off: " + LateSky.drawnBy() + " draws the sky"), LOOK);
 	private final EnumSetting<SkyLook.Style> style = add(new EnumSetting<>("style", Component.literal("Style"), SkyLook.Style.CLOUDS, SkyLook.Style::displayName, EnumSetting.Style.SEGMENTED)
 		.withOptionCards(SkyFeature::styleCard).optionCardsInGroup(), LOOK);
 	/** The live preview at the top of the page, with its Day, Night and Rain chips. */
@@ -334,6 +338,7 @@ public class SkyFeature extends Feature {
 		}
 		// only where an add-on knows the places: without one there is nothing it could fit
 		// the night sky's settings hold in every style; the falling stars have their own shower instead of single shooting stars
+		skyElsewhere.visibleWhen(() -> LateSky.drawnBy() != null);
 		shootingStars.visibleWhen(() -> style.get() != SkyLook.Style.STARS && !moltenChosen());
 		cloudShadows.visibleWhen(this::cloudsChoosable);
 		cloudStyle.visibleWhen(this::cloudsChoosable);
@@ -671,7 +676,7 @@ public class SkyFeature extends Feature {
 		sunY = Mth.cos(clock.lightSun());
 		// the game's fan of light at sunrise and sunset stands where the sun is: while a jump of time is hidden it has to wait, and it never comes at once
 		//#if 26.3
-		//$ float fanWanted = state.sunriseAndSunsetColor.w();
+		//$ float fanWanted = state.sunriseAndSunsetColor == null ? 0f : state.sunriseAndSunsetColor.w();
 		//#else
 		float fanWanted = (state.sunriseAndSunsetColor >>> 24) / 255f;
 		//#endif
@@ -877,9 +882,20 @@ public class SkyFeature extends Feature {
 		return rainDarkness.get();
 	}
 
+	/** @return whether anything of the mod's sky is drawn: it is on, or still fading out */
+	public boolean drawsSky() {
+		return isEnabled() || cloudLevel.value() > 0f || moltenShown.value() > 0f || shownTheme.shown() != null;
+	}
+
+	/** Off by itself while another mod draws the sky in a way that leaves no place for this one; its switch stays as it is. */
+	@Override
+	public boolean isEnabled() {
+		return LateSky.drawnBy() == null && super.isEnabled();
+	}
+
 	/** Gives the vanilla sky the theme color, so no daytime blue or night black remains, and takes the jumps out of what the game shows: a warp to a place with another time of day or other weather blends. */
 	public void apply(ClientLevel level, SkyRenderState state) {
-		if (!isEnabled() && cloudLevel.value() <= 0f && moltenShown.value() <= 0f && shownTheme.shown() == null) {
+		if (!drawsSky()) {
 			lastFrame = 0L;
 			clock.forget();
 			return;
@@ -891,6 +907,12 @@ public class SkyFeature extends Feature {
 		// the game darkens the lower half of the sky while the camera is below the horizon's height: walking down a hill flipped it on and off
 		state.shouldRenderDarkDisc = false;
 		updateFrame(level, state);
+		//#if 26.3
+		//$ // the game sets the colors only for a sky of the overworld's kind: before the first one they are missing, and the sky stays the game's
+		//$ if (state.skyColor == null || state.sunriseAndSunsetColor == null) {
+		//$ 	return;
+		//$ }
+		//#endif
 		float opacity = opacity(state.starBrightness, state.rainBrightness);
 		steadySkyColor(state);
 		moltenSkyColor(state);
@@ -1185,7 +1207,6 @@ public class SkyFeature extends Feature {
 	}
 
 	//#if 26.3
-	//$ private static final org.joml.Vector4fc NO_GLOW = new org.joml.Vector4f(0f);
 	//$ /** The colors handed to the game's sky every frame; kept, so no new ones are made. */
 	//$ private final org.joml.Vector3f shownSky = new org.joml.Vector3f();
 	//$ private final org.joml.Vector4f shownGlow = new org.joml.Vector4f();

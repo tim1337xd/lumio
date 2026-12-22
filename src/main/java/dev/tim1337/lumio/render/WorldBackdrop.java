@@ -100,7 +100,7 @@ public final class WorldBackdrop {
 			return;
 		}
 		Minecraft client = Minecraft.getInstance();
-		if (client.level == null) {
+		if (client.level == null || RenderPasses.blocks("the world behind a preview")) {
 			return;
 		}
 		try {

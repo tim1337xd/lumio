@@ -91,7 +91,7 @@ public final class WetGround {
 		AmbienceFeature ambience = ModFeatures.AMBIENCE;
 		float wet = ambience.field().wet();
 		Minecraft client = Minecraft.getInstance();
-		if (wet <= LEAST_WET || client.level == null || !ModPipelines.usable(REFLECT) || !ModPipelines.usable(LAY_OVER)) {
+		if (wet <= LEAST_WET || client.level == null || !ModPipelines.usable(REFLECT) || !ModPipelines.usable(LAY_OVER) || RenderPasses.blocks("the wet ground")) {
 			return;
 		}
 		Camera camera = client.gameRenderer.mainCamera();

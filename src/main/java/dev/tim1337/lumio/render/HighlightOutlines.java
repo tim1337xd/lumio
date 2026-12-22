@@ -201,6 +201,9 @@ public final class HighlightOutlines {
 	}
 
 	private static void drawPasses(RenderTarget outline, RenderTarget main) {
+		if (RenderPasses.blocks("the outlines")) {
+			return;
+		}
 		ensureTargets(main);
 		float width = frame.width();
 		float glow = frame.glow();

@@ -5,6 +5,7 @@ import dev.tim1337.lumio.ModFeatures;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -30,12 +31,36 @@ public abstract class InventoryScreenMixin {
 		}
 	}
 
-	/** More space between the sections: the player inventory slots move down below the separator, and the screen grows by the same amount. */
+	/** What the module asked for when this screen was laid out: the style, and no recipe book. */
+	@Unique
+	private boolean lumio$laidOutStyled;
+	@Unique
+	private boolean lumio$laidOutWithoutBook;
+
+	/** The style has more space between the sections: the slots move down and the screen grows. With the module off they stand where the game has them. */
 	@Inject(method = "init", at = @At("TAIL"))
-	private void lumio$room(CallbackInfo ci) {
+	private void lumio$arrange(CallbackInfo ci) {
 		var feature = ModFeatures.INVENTORY_SCREEN;
-		if (feature != null && feature.isEnabled()) {
-			feature.makeRoom((InventoryScreen) (Object) this);
+		if (feature != null) {
+			lumio$laidOutStyled = feature.isEnabled();
+			lumio$laidOutWithoutBook = feature.wantsRecipeBookHidden();
+			feature.arrange((InventoryScreen) (Object) this);
+		}
+	}
+
+	/** Switched on or off while the inventory is open: it is laid out anew, as after a change of the window's size, so the recipe book's button comes and goes too. */
+	@Inject(method = "containerTick", at = @At("HEAD"))
+	private void lumio$followSwitch(CallbackInfo ci) {
+		var feature = ModFeatures.INVENTORY_SCREEN;
+		if (feature == null) {
+			return;
+		}
+		InventoryScreen screen = (InventoryScreen) (Object) this;
+		if (lumio$laidOutStyled != feature.isEnabled() || lumio$laidOutWithoutBook != feature.wantsRecipeBookHidden()) {
+			screen.resize(screen.width, screen.height);
+		} else if (!feature.isEnabled()) {
+			// an add-on that takes the slots off the screen for a while puts them back where they were, which may be the style's places
+			feature.arrange(screen);
 		}
 	}
 

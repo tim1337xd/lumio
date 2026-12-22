@@ -156,7 +156,7 @@ public final class LyricOverlay {
 
 	/** The world is finished, clouds and all, the hand not yet drawn: the lyrics go over it, and into the vignette's mask when one is needed. */
 	public static void draw(RenderTarget main) {
-		if (count == 0) {
+		if (count == 0 || RenderPasses.blocks("the lyrics")) {
 			return;
 		}
 		try {
@@ -275,6 +275,9 @@ public final class LyricOverlay {
 		pending = false;
 		boolean drawn = maskDrawn;
 		maskDrawn = false;
+		if (RenderPasses.blocks("the vignette round the lyrics")) {
+			return;
+		}
 		try {
 			ensureTarget(main);
 			CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();

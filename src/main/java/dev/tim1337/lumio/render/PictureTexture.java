@@ -14,8 +14,8 @@ public class PictureTexture extends DynamicTexture {
 	/** Called by the game's constructor too, so it uses only what that has set by then. */
 	@Override
 	public void upload() {
-		if (texture != null) {
-			TextureUploads.write(texture, getPixels(), 0);
+		if (texture != null && !TextureUploads.write(texture, getPixels(), 0)) {
+			TextureUploads.later(texture, this::upload);
 		}
 	}
 }

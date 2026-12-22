@@ -338,7 +338,7 @@ public final class PlainVeil {
 	public static void sample() {
 		long start = System.nanoTime();
 		try {
-			if (SLOTS.isEmpty() || failed || overBudget || pending || start - lastRequest < EVERY_NANOS) {
+			if (SLOTS.isEmpty() || failed || overBudget || pending || start - lastRequest < EVERY_NANOS || RenderPasses.blocks("the veil behind Plain panels")) {
 				return;
 			}
 			lastRequest = start;

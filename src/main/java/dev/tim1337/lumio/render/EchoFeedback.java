@@ -352,7 +352,7 @@ public final class EchoFeedback {
 			lastNanos = 0L;
 			return;
 		}
-		if (!ModPipelines.usable(ACCUMULATE) || !ModPipelines.usable(LINES) || !ModPipelines.usable(COMPOSITE) || !EchoGlow.usable()) {
+		if (!ModPipelines.usable(ACCUMULATE) || !ModPipelines.usable(LINES) || !ModPipelines.usable(COMPOSITE) || !EchoGlow.usable() || RenderPasses.blocks("the Echo")) {
 			return;
 		}
 		try {

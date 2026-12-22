@@ -98,6 +98,9 @@ public final class ScreenFade {
 	}
 
 	private static void capture(float duration) {
+		if (RenderPasses.blocks("the fade between screens")) {
+			return;
+		}
 		try {
 			RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
 			GpuFormat format = main.getColorTexture().getFormat();

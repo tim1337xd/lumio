@@ -107,6 +107,10 @@ public final class MoltenSky {
 		return prepared != null;
 	}
 
+	static void forgetPrepared() {
+		prepared = null;
+	}
+
 	/** Everything of a frame's Molten sky but its draw in the sky's pass: its parameters. */
 	static void prepare(GpuBuffer box, RenderTarget target) {
 		prepared = null;

@@ -92,23 +92,51 @@ public class InventoryScreenFeature extends Feature {
 
 	/** How far the player inventory slots are moved down, for spacing to the crafting grid and between hotbar and inventory. */
 	private static final int ROOM = 5;
+	/** The game's own inventory window: its height, and where the first row of the inventory and the hotbar stand in it. */
+	private static final int GAME_HEIGHT = 166;
+	private static final int GAME_INVENTORY_Y = 84;
+	private static final int GAME_HOTBAR_Y = 142;
+	private static final int SLOT_STEP = 18;
+	private static final int STYLED_HEIGHT = GAME_HEIGHT + 2 * ROOM;
 
-	/** Moves the inventory and hotbar slots down, each by the spacing above it, and grows the screen accordingly. Idempotent: calling it again yields the same positions. */
-	public void makeRoom(InventoryScreen screen) {
+	/**
+	 * Lays the inventory out as the module says: with more room between its sections, or as the game has it. The slots belong to the player's one inventory
+	 * menu, which lives as long as the player, not to the screen: once moved they stay moved in every inventory opened later, so with the module off they
+	 * have to be put back. Idempotent: calling it again yields the same positions.
+	 */
+	public void arrange(InventoryScreen screen) {
+		boolean styled = isEnabled();
 		for (Slot slot : screen.getMenu().slots) {
-			if (!(slot.container instanceof Inventory)) {
+			int gameY = gameY(slot);
+			if (gameY < 0) {
 				continue;
 			}
-			int index = slot.getContainerSlot();
-			if (index >= 9 && index <= 35) {
-				((SlotAccessor) slot).lumio$setY(84 + (index - 9) / 9 * 18 + ROOM);
-			} else if (index >= 0 && index <= 8) {
-				((SlotAccessor) slot).lumio$setY(142 + 2 * ROOM);
+			int styledY = gameY + (gameY == GAME_HOTBAR_Y ? 2 * ROOM : ROOM);
+			if (styled) {
+				((SlotAccessor) slot).lumio$setY(styledY);
+			} else if (slot.y == styledY) {
+				// only what this module moved: another place is that of whoever put the slot there
+				((SlotAccessor) slot).lumio$setY(gameY);
 			}
 		}
 		var access = (AbstractContainerScreenAccessor) screen;
-		access.lumio$setHeight(166 + 2 * ROOM);
-		access.lumio$setTop((screen.height - (166 + 2 * ROOM)) / 2);
+		if (styled || access.lumio$height() == STYLED_HEIGHT) {
+			int height = styled ? STYLED_HEIGHT : GAME_HEIGHT;
+			access.lumio$setHeight(height);
+			access.lumio$setTop((screen.height - height) / 2);
+		}
+	}
+
+	/** @return where the game has a slot of the inventory or the hotbar in the inventory's window, or -1 for a slot this module never moves */
+	private static int gameY(Slot slot) {
+		if (!(slot.container instanceof Inventory)) {
+			return -1;
+		}
+		int index = slot.getContainerSlot();
+		if (index >= 9 && index <= 35) {
+			return GAME_INVENTORY_Y + (index - 9) / 9 * SLOT_STEP;
+		}
+		return index >= 0 && index <= 8 ? GAME_HOTBAR_Y : -1;
 	}
 
 	/** Draws the glass and slot frames in place of the vanilla texture, at its position. */
@@ -116,7 +144,7 @@ public class InventoryScreenFeature extends Feature {
 		Minecraft client = Minecraft.getInstance();
 		Ui.setZoom(1f);
 		Ui ui = new Ui(graphics, client.font, HudStyle.palette(), 0xFF000000 | MenuFeature.accentRgb(), 0f, false);
-		height = 166 + 2 * ROOM;
+		height = STYLED_HEIGHT;
 		HudStyle.panel(ui, x, y, width, height, Radius.XXL, HudStyle.opacity(), glow.get());
 		// the player model gets its own box, like in the vanilla texture; slightly narrower to make room for the equipment column
 		InventoryColumn column = Addons.inventoryColumn();

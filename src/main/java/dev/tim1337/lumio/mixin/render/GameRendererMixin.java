@@ -7,6 +7,8 @@ import dev.tim1337.lumio.render.EchoFeedback;
 import dev.tim1337.lumio.render.GlassPanes;
 import dev.tim1337.lumio.render.HighlightOutlines;
 import dev.tim1337.lumio.render.LyricOverlay;
+import dev.tim1337.lumio.render.RenderPasses;
+import dev.tim1337.lumio.render.TextureUploads;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -73,6 +75,8 @@ public abstract class GameRendererMixin {
 	/** Before rendering the frame, uploads what the glass panes need to the GPU. */
 	@Inject(method = "render", at = @At("HEAD"))
 	private void lumio$beforeRender(CallbackInfo ci) {
+		RenderPasses.newFrame();
+		TextureUploads.sendWaiting();
 		GlassPanes.beforeRender();
 		DebugHooks.frameBegin();
 		DebugHooks.passBegin(DebugPass.FRAME);

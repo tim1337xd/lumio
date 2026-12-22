@@ -86,7 +86,16 @@ public final class MipTexture extends AbstractTexture {
 		for (int level = 0; level < images.length && level < levels.length; level++) {
 			NativeImage image = images[level];
 			MemoryUtil.memIntBuffer(image.getPointer(), image.getWidth() * image.getHeight()).put(levels[level]);
-			TextureUploads.write(texture, image, level);
+		}
+		send();
+	}
+
+	private void send() {
+		for (int level = 0; level < images.length; level++) {
+			if (!TextureUploads.write(texture, images[level], level)) {
+				TextureUploads.later(texture, this::send);
+				return;
+			}
 		}
 	}
 

@@ -95,18 +95,16 @@ public final class ParameterTexture {
 		set(texel, packed & 0xFF, packed >> 8, blue, alpha);
 	}
 
-	/** Sends the values to the graphics card, unless none changed since the last time: into the next texture, or the other row. */
+	/** Sends the values to the graphics card, unless none changed since the last time: into the next texture, or the other row. While a render pass is open they stay for the next time, and {@link #view} gives the last ones. */
 	public void upload() {
 		if (!dirty) {
 			return;
 		}
-		dirty = false;
-		if (alternating) {
-			current = (current + 1) % ROWS;
-			TextureUploads.writeRow(textures[0].getTexture(), image, 0, current);
-		} else {
-			current = (current + 1) % RING;
-			TextureUploads.writeRow(textures[current].getTexture(), image, 0, 0);
+		int next = (current + 1) % (alternating ? ROWS : RING);
+		boolean sent = alternating ? TextureUploads.writeRow(textures[0].getTexture(), image, 0, next) : TextureUploads.writeRow(textures[next].getTexture(), image, 0, 0);
+		if (sent) {
+			current = next;
+			dirty = false;
 		}
 	}
 }

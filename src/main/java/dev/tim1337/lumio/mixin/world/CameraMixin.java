@@ -8,7 +8,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.client.Camera;
 
@@ -40,15 +39,6 @@ public abstract class CameraMixin {
 			detached = true;
 			setPosition(cinematic.cameraX(), cinematic.cameraY(), cinematic.cameraZ());
 			setRotation(cinematic.cameraYaw(), cinematic.cameraPitch());
-		}
-	}
-
-	@Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true)
-	private void lumio$fov(float partial, CallbackInfoReturnable<Float> cir) {
-		CinematicCameraFeature cinematic = ModFeatures.CINEMATIC;
-		// also while the film is off: it remembers the game's field of view for the glides out of the eyes and back
-		if (cinematic != null) {
-			cir.setReturnValue(cinematic.fovOr(cir.getReturnValueF()));
 		}
 	}
 }

@@ -96,6 +96,8 @@ public final class MenuWorld {
 	private MenuWorld() {
 	}
 
+	private static final String MENU_WORLD = "the world of the menus";
+
 	/**
 	 * Sets where the camera is on its way down at the start of the game: how high it still is and how far it still looks up, both from 1 to 0.
 	 * At 0 and 0 it rests at its place.
@@ -107,7 +109,7 @@ public final class MenuWorld {
 
 	/** @return whether the world was drawn; if not (the shader was rejected) the caller draws something else, and it is not retried */
 	public static boolean draw(GuiGraphicsExtractor graphics, float mouseAcross, float mouseDown) {
-		if (failed || !texturesReady()) {
+		if (failed || !texturesReady() || RenderPasses.blocks(MENU_WORLD)) {
 			return false;
 		}
 		try {
@@ -127,7 +129,7 @@ public final class MenuWorld {
 
 	/** Makes everything the world needs (targets at their size, textures, buffers) without drawing, so its first frame costs no more than the others. */
 	public static void prepare() {
-		if (failed) {
+		if (failed || RenderPasses.blocks(MENU_WORLD)) {
 			return;
 		}
 		try {
@@ -249,7 +251,7 @@ public final class MenuWorld {
 	 * called while the pictures are shown.
 	 */
 	public static void prepareThumbnails() {
-		if (failed || target == null || !texturesReady()) {
+		if (failed || target == null || !texturesReady() || RenderPasses.blocks(MENU_WORLD)) {
 			return;
 		}
 		float hour = ModFeatures.MENUS.worldHour();
@@ -289,7 +291,7 @@ public final class MenuWorld {
 	 *         Null if the scene cannot be drawn.
 	 */
 	public static GpuTextureView snapshot() {
-		if (failed || !texturesReady()) {
+		if (failed || !texturesReady() || RenderPasses.blocks(MENU_WORLD)) {
 			return null;
 		}
 		try {

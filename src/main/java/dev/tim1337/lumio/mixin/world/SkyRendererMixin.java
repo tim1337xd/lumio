@@ -2,6 +2,7 @@ package dev.tim1337.lumio.mixin.world;
 
 import dev.tim1337.lumio.ModFeatures;
 import dev.tim1337.lumio.render.CustomSky;
+import dev.tim1337.lumio.render.LateSky;
 
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -50,9 +51,15 @@ public abstract class SkyRendererMixin {
 	@Inject(method = "extractRenderState", at = @At("RETURN"))
 	private void lumio$colorSky(ClientLevel level, float partialTick, Camera camera, SkyRenderState state, CallbackInfo ci) {
 		ModFeatures.SKY.apply(level, state);
+		if (ModFeatures.SKY.drawsSky()) {
+			LateSky.keepPlace();
+		}
 		// the sky's color as shown, for what reflects it (the wet ground)
 		//#if 26.3
-		//$ dev.tim1337.lumio.render.FogState.captureSky(0xFF000000 | Math.round(state.skyColor.x() * 255f) << 16 | Math.round(state.skyColor.y() * 255f) << 8 | Math.round(state.skyColor.z() * 255f));
+		//$ // no color before the first sky of the overworld's kind in a game: a world without one (the Nether, the End) leaves it unset
+		//$ if (state.skyColor != null) {
+		//$ 	dev.tim1337.lumio.render.FogState.captureSky(0xFF000000 | Math.round(state.skyColor.x() * 255f) << 16 | Math.round(state.skyColor.y() * 255f) << 8 | Math.round(state.skyColor.z() * 255f));
+		//$ }
 		//#else
 		dev.tim1337.lumio.render.FogState.captureSky(state.skyColor);
 		//#endif

@@ -91,6 +91,7 @@ menus | Advanced | Menu world | world_lights
 menus | Advanced | Menu world | world_stars
 
 # Sky: the preview, then an overview of its sub-pages
+sky | Main | | sky_elsewhere
 sky | Main | | sky_preview
 sky | Page Style @palette | Style | style
 sky | Page Style | Style | when

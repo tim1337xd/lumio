@@ -494,9 +494,13 @@ public class CinematicCameraFeature extends Feature {
 		return camera.out.pitch;
 	}
 
-	/** @return the shot's field of view instead of the game's */
+	/** Remembers the game's own field of view, without another mod's zoom, also while the film is off: a film starts from it. */
+	public void gameFov(float game) {
+		camera.gameFov = game;
+	}
+
+	/** @return the shot's field of view while the film runs, else the given one unchanged */
 	public float fovOr(float original) {
-		camera.gameFov = original;
 		return camera.running() ? camera.out.fov : original;
 	}
 

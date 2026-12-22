@@ -160,6 +160,11 @@ public class ColoredCustomizeScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		for (Control control : controls()) {
+			if (control.typing()) {
+				ScreenInput.wantText();
+			}
+		}
 		long now = System.nanoTime();
 		float dt = Math.min(0.1f, (now - last) / 1_000_000_000f);
 		last = now;

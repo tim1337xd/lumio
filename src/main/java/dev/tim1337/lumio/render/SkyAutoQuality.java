@@ -74,7 +74,7 @@ public final class SkyAutoQuality {
 
 	/** Starts the timing of a frame's sky, at the start of its first pass; reads the frame that used this slot before. */
 	public static void frameStart() {
-		if (!measuring()) {
+		if (!measuring() || RenderPasses.open()) {
 			return;
 		}
 		// a frame whose sky pass never told its end (a pass the game left out) is closed here, so the next begins
@@ -104,7 +104,7 @@ public final class SkyAutoQuality {
 
 	/** Writes the timestamp before a span of the frame; no pass may be open on the encoder. */
 	public static void begin(int span) {
-		if (slot < 0 || !measuring() || open[span] || written[slot][span]) {
+		if (slot < 0 || !measuring() || open[span] || written[slot][span] || RenderPasses.open()) {
 			return;
 		}
 		try {
@@ -117,7 +117,7 @@ public final class SkyAutoQuality {
 
 	/** Writes the timestamp after a span begun with {@link #begin}; nothing when none is open. */
 	public static void end(int span) {
-		if (!open[span] || failed) {
+		if (!open[span] || failed || RenderPasses.open()) {
 			return;
 		}
 		open[span] = false;
